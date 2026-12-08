@@ -157,13 +157,15 @@ const deleteMessage = catchAsync(async (req: Request, res: Response) => {
 
 const ask = catchAsync(async (req: Request, res: Response) => {
 	const { id } = conversationIdSchema.parse(req.params);
-	const { datasetId, question } = askConversationSchema.parse(req.body);
+	const { datasetId, question, mediaType, mediaName, imageDataUrl } =
+		askConversationSchema.parse(req.body);
 	const result = await conversationService.ask(
 		getUserId(req),
 		id,
 		datasetId,
 		question,
 		getAuditRequestContext(req),
+		{ mediaType, mediaName, imageDataUrl },
 	);
 	sendResponse(res, {
 		statusCode: httpStatus.OK,

@@ -15,12 +15,16 @@ import {
 	Clock3,
 	Code2,
 	Database,
+	ImagePlus,
+	Mic,
+	MicOff,
 	MoreHorizontal,
 	Pencil,
 	Plus,
 	Search,
 	Sparkles,
 	Trash2,
+	X,
 } from "lucide-react";
 import { ApiError, apiRequest, jsonRequest } from "@/lib/api";
 import type {
@@ -42,10 +46,10 @@ import {
 } from "@/components/ui";
 
 const suggestedQuestions = [
+	"Which product has low sales?",
 	"Which product sold the most?",
-	"Which product sold most last month?",
-	"Which area had the highest sales?",
 	"What is the total revenue?",
+	"I need a headphone",
 ];
 
 function MessageView({
@@ -216,7 +220,13 @@ export default function ConversationsPage() {
 	const [messages, setMessages] = useState<ConversationMessage[]>([]);
 	const [answers, setAnswers] = useState<Record<string, QueryAnswer>>({});
 	const [question, setQuestion] = useState("");
-	const [datasetId, setDatasetId] = useState("");
+	const [datasetId, setDatasetId] = useState("system-db");
+	const [mediaAttachment, setMediaAttachment] = useState<{
+		mediaType: "image" | "video" | "audio";
+		mediaName: string;
+		imageDataUrl?: string;
+	} | null>(null);
+	const [listening, setListening] = useState(false);
 	const [search, setSearch] = useState("");
 	const [loading, setLoading] = useState(true);
 	const [messagesLoading, setMessagesLoading] = useState(false);
@@ -225,6 +235,7 @@ export default function ConversationsPage() {
 	const [error, setError] = useState("");
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const questionInputRef = useRef<HTMLTextAreaElement>(null);
+	const mediaInputRef = useRef<HTMLInputElement>(null);
 
 	const loadMessages = useCallback(async (id: string) => {
 		setMessagesLoading(true);
@@ -396,13 +407,77 @@ export default function ConversationsPage() {
 		}
 	};
 
+	const handleMediaSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+		const file = event.target.files?.[0];
+		event.target.value = "";
+		if (!file) return;
+		const mediaType = file.type.startsWith("video/")
+			? "video"
+			: file.type.startsWith("audio/")
+				? "audio"
+				: "image";
+		if (mediaType === "image" && file.size <= 3 * 1024 * 1024) {
+			const reader = new FileReader();
+			reader.onload = () => {
+				setMediaAttachment({
+					mediaType,
+					mediaName: file.name,
+					imageDataUrl: typeof reader.result === "string" ? reader.result : undefined,
+				});
+			};
+			reader.readAsDataURL(file);
+		} else {
+			setMediaAttachment({ mediaType, mediaName: file.name });
+		}
+		if (!question.trim()) {
+			setQuestion(`Find matching products for ${file.name}`);
+		}
+	};
+
+	const toggleVoiceInput = () => {
+		const SpeechRec =
+			(window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+				.SpeechRecognition ||
+			(window as unknown as { webkitSpeechRecognition?: new () => unknown })
+				.webkitSpeechRecognition;
+		if (!SpeechRec) {
+			setError("Voice input is not supported in this browser. Try Chrome or Edge.");
+			return;
+		}
+		const recognition = new SpeechRec() as {
+			lang: string;
+			interimResults: boolean;
+			onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+			onerror: () => void;
+			onend: () => void;
+			start: () => void;
+		};
+		recognition.lang = "en-US";
+		recognition.interimResults = false;
+		setListening(true);
+		recognition.onresult = (event) => {
+			const transcript = event.results?.[0]?.[0]?.transcript ?? "";
+			if (transcript) {
+				setQuestion((prev) => (prev ? `${prev} ${transcript}` : transcript));
+			}
+		};
+		recognition.onerror = () => setListening(false);
+		recognition.onend = () => setListening(false);
+		recognition.start();
+	};
+
 	const askQuestion = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		if (!datasetId || question.trim().length < 3) return;
+		const activeDatasetId = datasetId || "system-db";
+		const submittedQuestion =
+			question.trim() ||
+			(mediaAttachment ? `Find products matching ${mediaAttachment.mediaName}` : "");
+		if (submittedQuestion.length < 2) return;
 		setAsking(true);
 		setError("");
-		const submittedQuestion = question.trim();
+		const attached = mediaAttachment;
 		setQuestion("");
+		setMediaAttachment(null);
 		try {
 			let conversationId = selectedId;
 			if (!conversationId) {
@@ -423,17 +498,19 @@ export default function ConversationsPage() {
 				`/conversations/${conversationId}/ask`,
 				"POST",
 				{
-					datasetId,
+					datasetId: activeDatasetId,
 					question: submittedQuestion,
+					mediaType: attached?.mediaType ?? (listening ? "voice" : "text"),
+					mediaName: attached?.mediaName,
+					imageDataUrl: attached?.imageDataUrl,
 				},
 			);
-			const queryId = response.data.queryId;
-			if (queryId) {
-				setAnswers((current) => ({
-					...current,
-					[queryId]: response.data,
-				}));
-			}
+			const queryId = response.data.queryId || `system:${conversationId}:${Date.now()}`;
+			setAnswers((current) => ({
+				...current,
+				[queryId]: response.data,
+				[`latest:${conversationId}`]: response.data,
+			}));
 			await queryClient.invalidateQueries({
 				queryKey: workspaceQueryKeys.conversation(conversationId),
 			});
@@ -657,12 +734,16 @@ export default function ConversationsPage() {
 								{messagesLoading ? (
 									<LoadingBlock label="Loading conversation" />
 								) : messages.length ? (
-									messages.map((message) => (
+									messages.map((message, index) => (
 										<div className="message-row" key={message.id}>
 											<MessageView
 												message={message}
 												answer={
-													message.queryId ? answers[message.queryId] : undefined
+													message.queryId
+														? answers[message.queryId]
+														: index === messages.length - 1
+															? answers[`latest:${selectedId}`]
+															: undefined
 												}
 											/>
 											{message.role === "USER" && (
@@ -724,73 +805,121 @@ export default function ConversationsPage() {
 								)}
 							</div>
 							<div className="composer-wrap">
-								{datasets.length ? (
-									<form className="chat-composer" onSubmit={askQuestion}>
-										<div className="composer-topline">
-											<label className="dataset-picker">
-												<Database size={14} />
-												<select
-													aria-label="Choose a dataset"
-													value={datasetId}
-													onChange={(event) => setDatasetId(event.target.value)}
-												>
-													<option value="">Choose a dataset</option>
-													{datasets.map((dataset) => (
-														<option key={dataset.id} value={dataset.id}>
-															{dataset.name} · {dataset.rowCount ?? 0} rows
-														</option>
-													))}
-												</select>
-											</label>
-											<span className="composer-safe">
-												<Check size={11} /> Read-only query
-											</span>
-										</div>
-										<textarea
-											ref={questionInputRef}
-											value={question}
-											onChange={(event) => setQuestion(event.target.value)}
-											placeholder="Ask a question about your business data…"
-											maxLength={1000}
-											rows={2}
-											aria-label="Your question"
-											disabled={
-												asking ||
-												Boolean(
-													selectedConversation &&
-														selectedConversation.status !== "ACTIVE",
-												)
-											}
-											onKeyDown={(event) => {
-												if (event.key === "Enter" && !event.shiftKey) {
-													event.preventDefault();
-													event.currentTarget.form?.requestSubmit();
-												}
+								<form className="chat-composer" onSubmit={askQuestion}>
+									<div className="composer-topline">
+										<label className="dataset-picker">
+											<Database size={14} />
+											<select
+												aria-label="Choose a data source"
+												value={datasetId || "system-db"}
+												onChange={(event) => setDatasetId(event.target.value)}
+											>
+												<option value="system-db">
+													Live System Database (Products &amp; Orders)
+												</option>
+												{datasets.map((dataset) => (
+													<option key={dataset.id} value={dataset.id}>
+														{dataset.name} · {dataset.rowCount ?? 0} rows
+													</option>
+												))}
+											</select>
+										</label>
+										<span className="composer-safe">
+											<Check size={11} /> Live DB · Text, Voice, Image &amp; Video
+										</span>
+									</div>
+									{mediaAttachment && (
+										<div
+											style={{
+												display: "flex",
+												alignItems: "center",
+												gap: "8px",
+												padding: "4px 10px",
+												fontSize: "12px",
+												background: "#f1f5f9",
+												borderRadius: "8px",
+												marginBottom: "6px",
 											}}
-										/>
-										<div className="composer-bottom">
+										>
 											<span>
-												Follow-ups use the context from this thread <kbd>↵</kbd>{" "}
-												send · <kbd>⇧ ↵</kbd> new line
+												Attached ({mediaAttachment.mediaType}):{" "}
+												<strong>{mediaAttachment.mediaName}</strong>
 											</span>
 											<button
-												type="submit"
-												className="send-button"
-												aria-label="Send question"
-												disabled={
-													asking || !datasetId || question.trim().length < 3
-												}
+												type="button"
+												aria-label="Remove attachment"
+												onClick={() => setMediaAttachment(null)}
+												style={{ border: "none", background: "transparent", cursor: "pointer" }}
 											>
-												<ArrowUp size={17} />
+												<X size={13} />
 											</button>
 										</div>
-									</form>
-								) : (
-									<div className="no-dataset">
-										<Database size={16} /> Upload a dataset to start asking
-										questions. <a href="/dashboard">Go to overview</a>
+									)}
+									<textarea
+										ref={questionInputRef}
+										value={question}
+										onChange={(event) => setQuestion(event.target.value)}
+										placeholder="Ask about your database (e.g. 'Which product has low sales?' or 'I need a headphone')…"
+										maxLength={1000}
+										rows={2}
+										aria-label="Your question"
+										disabled={
+											asking ||
+											Boolean(
+												selectedConversation &&
+													selectedConversation.status !== "ACTIVE",
+											)
+										}
+										onKeyDown={(event) => {
+											if (event.key === "Enter" && !event.shiftKey) {
+												event.preventDefault();
+												event.currentTarget.form?.requestSubmit();
+											}
+										}}
+									/>
+									<div className="composer-bottom">
+										<div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+											<input
+												ref={mediaInputRef}
+												type="file"
+												accept="image/*,video/*,audio/*"
+												hidden
+												onChange={handleMediaSelect}
+											/>
+											<button
+												type="button"
+												className="button button-secondary button-small"
+												title="Attach image, video, or audio"
+												onClick={() => mediaInputRef.current?.click()}
+											>
+												<ImagePlus size={14} /> Media
+											</button>
+											<button
+												type="button"
+												className="button button-secondary button-small"
+												title="Speak your question"
+												onClick={toggleVoiceInput}
+											>
+												{listening ? <MicOff size={14} /> : <Mic size={14} />}
+												{listening ? "Listening…" : "Voice"}
+											</button>
+											<span>
+												<kbd>↵</kbd> send · <kbd>⇧ ↵</kbd> new line
+											</span>
+										</div>
+										<button
+											type="submit"
+											className="send-button"
+											aria-label="Send question"
+											disabled={
+												asking ||
+												(question.trim().length < 2 && !mediaAttachment)
+											}
+										>
+											<ArrowUp size={17} />
+										</button>
 									</div>
-								)}
+								</form>
 							</div>
 						</>
 					) : (
