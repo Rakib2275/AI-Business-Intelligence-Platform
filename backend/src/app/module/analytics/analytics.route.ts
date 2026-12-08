@@ -41,7 +41,7 @@ router.post(
 
 router.get(
 	"/ml-overview",
-	auth(Role.ADMIN, Role.SUPER_ADMIN, Role.SELLER, Role.USER),
+	auth(Role.ADMIN, Role.SUPER_ADMIN, Role.SELLER, Role.COUSTOMER),
 	analyticsController.getMlOverview,
 );
 

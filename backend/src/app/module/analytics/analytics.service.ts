@@ -216,7 +216,8 @@ const callAiService = async (
 		| "forecasting/train"
 		| "forecasting/predict"
 		| "anomalies/train"
-		| "anomalies/detect",
+		| "anomalies/detect"
+		| "system/chat",
 	payload: Record<string, unknown>,
 ): Promise<unknown> => {
 	if (!config.ai_service_api_key) {
