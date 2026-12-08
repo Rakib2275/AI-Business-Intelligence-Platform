@@ -25,6 +25,9 @@ export const createMessageSchema = z.object({
 });
 
 export const askConversationSchema = z.object({
-	datasetId: z.uuid(),
-	question: z.string().trim().min(3).max(1000),
+	datasetId: z.union([z.uuid(), z.literal("system-db")]).optional(),
+	question: z.string().trim().min(1).max(1000),
+	mediaType: z.enum(["text", "voice", "image", "video", "audio"]).optional(),
+	mediaName: z.string().trim().max(255).optional(),
+	imageDataUrl: z.string().max(4_000_000).optional(),
 });

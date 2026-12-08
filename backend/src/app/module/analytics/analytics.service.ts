@@ -438,9 +438,44 @@ const trainAnomalies = async (
 	return result;
 };
 
+const getMlOverview = async () => {
+	if (!config.ai_service_api_key) {
+		throw new AppError("AI_SERVICE_API_KEY is not configured.", 503);
+	}
+	const response = await fetch(
+		`${config.ai_service_url.replace(/\/$/, "")}/api/v1/ml/dashboard-insights`,
+		{
+			method: "GET",
+			headers: {
+				"x-api-key": config.ai_service_api_key,
+			},
+		},
+	);
+	if (!response.ok) {
+		throw new AppError("Could not load ML dashboard insights.", 502);
+	}
+	return response.json();
+};
+
+const publicProductSearch = async (payload: {
+	question: string;
+	mediaType?: string;
+	mediaName?: string;
+	imageDataUrl?: string;
+}) => {
+	return callAiService("system/chat", {
+		question: payload.question,
+		mediaType: payload.mediaType ?? "text",
+		mediaName: payload.mediaName ?? null,
+		imageDataUrl: payload.imageDataUrl ?? null,
+	});
+};
+
 export const analyticsService = {
 	trainForecast,
 	forecast,
 	detectAnomalies,
 	trainAnomalies,
+	getMlOverview,
+	publicProductSearch,
 };

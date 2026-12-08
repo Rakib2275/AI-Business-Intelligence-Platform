@@ -118,6 +118,38 @@ export default function HomePage() {
 	const [logoutError, setLogoutError] = useState("");
 	const [cartProductIds, setCartProductIds] = useState<string[]>([]);
 	const [cartOpen, setCartOpen] = useState(false);
+	const [aiQuery, setAiQuery] = useState("");
+	const [aiSearching, setAiSearching] = useState(false);
+	const [aiSearchResult, setAiSearchResult] = useState<{
+		summary: string;
+		rows: Array<Record<string, unknown>>;
+	} | null>(null);
+	const [aiSearchError, setAiSearchError] = useState("");
+
+	const handlePublicAiSearch = async (event: React.FormEvent) => {
+		event.preventDefault();
+		const q = aiQuery.trim();
+		if (!q) return;
+		setAiSearching(true);
+		setAiSearchError("");
+		try {
+			const res = await apiRequest<{
+				summary: string;
+				rows: Array<Record<string, unknown>>;
+			}>("/analytics/public-search", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ question: q, mediaType: "text" }),
+			});
+			setAiSearchResult(res.data);
+		} catch (err) {
+			setAiSearchError(
+				err instanceof ApiError ? err.message : "AI product search failed.",
+			);
+		} finally {
+			setAiSearching(false);
+		}
+	};
 	const [cartError, setCartError] = useState("");
 	const isCustomer = currentUser?.role === "COUSTOMER";
 	const isAdmin =
@@ -816,6 +848,76 @@ export default function HomePage() {
 						</div>
 					</div>
 				</section>}
+
+				<section
+					className="panel"
+					style={{ marginBottom: "24px", padding: "20px" }}
+					aria-label="AI Product and Company Finder"
+				>
+					<div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+						<Sparkles size={16} />
+						<strong>AI Product &amp; Company Finder</strong>
+					</div>
+					<form
+						onSubmit={(e) => void handlePublicAiSearch(e)}
+						style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}
+					>
+						<input
+							type="text"
+							value={aiQuery}
+							onChange={(e) => setAiQuery(e.target.value)}
+							placeholder="Tell AI what you need (e.g. 'I need a headphone' or 'Show all products')…"
+							style={{
+								flex: 1,
+								minWidth: "240px",
+								padding: "10px 14px",
+								borderRadius: "10px",
+								border: "1px solid #d0d5dd",
+							}}
+						/>
+						<button
+							type="submit"
+							className="button button-primary"
+							disabled={aiSearching || !aiQuery.trim()}
+						>
+							<Search size={15} /> {aiSearching ? "Searching…" : "Ask AI"}
+						</button>
+					</form>
+					{aiSearchError && (
+						<p style={{ color: "#b42318", marginTop: "10px", fontSize: "14px" }}>
+							{aiSearchError}
+						</p>
+					)}
+					{aiSearchResult && (
+						<div style={{ marginTop: "14px" }}>
+							<p style={{ fontSize: "14px", marginBottom: "10px" }}>
+								<strong>AI Answer:</strong> {aiSearchResult.summary}
+							</p>
+							{aiSearchResult.rows.length > 0 && (
+								<div className="result-table-wrap result-table-compact">
+									<table className="result-table">
+										<thead>
+											<tr>
+												{Object.keys(aiSearchResult.rows[0]).map((col) => (
+													<th key={col}>{col}</th>
+												))}
+											</tr>
+										</thead>
+										<tbody>
+											{aiSearchResult.rows.slice(0, 10).map((row, idx) => (
+												<tr key={idx}>
+													{Object.keys(aiSearchResult.rows[0]).map((col) => (
+														<td key={col}>{String(row[col] ?? "—")}</td>
+													))}
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</div>
+							)}
+						</div>
+					)}
+				</section>
 
 				<section
 					className="public-products"

@@ -39,4 +39,12 @@ router.post(
 	analyticsController.detectAnomalies,
 );
 
+router.get(
+	"/ml-overview",
+	auth(Role.ADMIN, Role.SUPER_ADMIN, Role.SELLER, Role.USER),
+	analyticsController.getMlOverview,
+);
+
+router.post("/public-search", analyticsController.publicProductSearch);
+
 export const analyticsRoute = router;

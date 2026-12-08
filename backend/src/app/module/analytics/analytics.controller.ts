@@ -76,9 +76,40 @@ const trainAnomalies = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const getMlOverview = catchAsync(async (_req: Request, res: Response) => {
+	const result = await analyticsService.getMlOverview();
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "ML executive overview loaded successfully.",
+		data: result,
+	});
+});
+
+const publicProductSearch = catchAsync(async (req: Request, res: Response) => {
+	const question = String(req.body?.question ?? "").trim();
+	if (!question) {
+		throw new AppError("Please enter what you are looking for.", 400);
+	}
+	const result = await analyticsService.publicProductSearch({
+		question,
+		mediaType: req.body?.mediaType,
+		mediaName: req.body?.mediaName,
+		imageDataUrl: req.body?.imageDataUrl,
+	});
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Matching products retrieved successfully.",
+		data: result,
+	});
+});
+
 export const analyticsController = {
 	trainForecast,
 	forecast,
 	detectAnomalies,
 	trainAnomalies,
+	getMlOverview,
+	publicProductSearch,
 };

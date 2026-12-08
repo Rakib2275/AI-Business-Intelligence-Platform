@@ -3,6 +3,7 @@ import {
 	MessageRole,
 	MessageType,
 } from "../../../generated/prisma/enums.js";
+import config from "../../config/index.js";
 import { AppError } from "../../utils/appError.js";
 import type { AuditRequestContext } from "../audit/audit.service.js";
 import { auditService } from "../audit/audit.service.js";
@@ -194,12 +195,124 @@ const deleteMessage = async (
 	});
 };
 
+type SystemMediaInput = {
+	mediaType?: string;
+	mediaName?: string;
+	imageDataUrl?: string;
+};
+
+const askSystemDatabase = async (
+	id: string,
+	question: string,
+	media: SystemMediaInput = {},
+) => {
+	if (!config.ai_service_api_key) {
+		throw new AppError("AI_SERVICE_API_KEY is not configured.", 503);
+	}
+	const aiResponse = await fetch(
+		`${config.ai_service_url.replace(/\/$/, "")}/api/v1/system/chat`,
+		{
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"x-api-key": config.ai_service_api_key,
+			},
+			body: JSON.stringify({
+				question,
+				mediaType: media.mediaType ?? "text",
+				mediaName: media.mediaName ?? null,
+				imageDataUrl: media.imageDataUrl ?? null,
+			}),
+		},
+	);
+	if (!aiResponse.ok) {
+		throw new AppError("AI service could not process the system query.", 502);
+	}
+	const result = (await aiResponse.json()) as {
+		sql: string | null;
+		summary: string;
+		findings: string[];
+		recommendations: string[];
+		rows: Array<Record<string, unknown>>;
+		rowCount: number;
+		chartConfiguration: {
+			type: "TABLE" | "BAR_CHART" | "LINE_CHART" | "PIE_CHART" | "KPI_CARDS";
+			xAxis: string | null;
+			series: string[];
+		};
+	};
+
+	const rows = Array.isArray(result.rows) ? result.rows : [];
+	const columns = rows.length ? Object.keys(rows[0]) : [];
+	const userDisplay = media.mediaName
+		? `${question} [Attachment: ${media.mediaName}]`
+		: question;
+
+	const baseTime = Date.now();
+	const messagesToCreate: Array<{
+		conversationId: string;
+		role: MessageRole;
+		messageType: MessageType;
+		content: string;
+		metadata?: object;
+		createdAt: Date;
+	}> = [
+		{
+			conversationId: id,
+			role: MessageRole.USER,
+			messageType: MessageType.TEXT,
+			content: userDisplay,
+			createdAt: new Date(baseTime),
+		},
+	];
+	if (result.sql) {
+		messagesToCreate.push({
+			conversationId: id,
+			role: MessageRole.ASSISTANT,
+			messageType: MessageType.SQL,
+			content: result.sql,
+			createdAt: new Date(baseTime + 1),
+		});
+	}
+	messagesToCreate.push({
+		conversationId: id,
+		role: MessageRole.ASSISTANT,
+		messageType: MessageType.INSIGHT,
+		content: result.summary,
+		metadata: {
+			findings: result.findings ?? [],
+			recommendations: result.recommendations ?? [],
+			chartConfiguration: result.chartConfiguration,
+		},
+		createdAt: new Date(baseTime + 2),
+	});
+
+	await prisma.message.createMany({ data: messagesToCreate });
+	await prisma.conversation.update({
+		where: { id },
+		data: { updatedAt: new Date() },
+	});
+
+	return {
+		conversationId: id,
+		sql: result.sql,
+		rows,
+		columns,
+		chartConfiguration: result.chartConfiguration,
+		summary: result.summary,
+		findings: result.findings ?? [],
+		recommendations: result.recommendations ?? [],
+		truncated: false,
+	};
+};
+
 const ask = async (
 	userId: string,
 	id: string,
-	datasetId: string,
+	datasetId: string | undefined,
 	question: string,
 	context: AuditRequestContext,
+	media: SystemMediaInput = {},
 ) => {
 	const conversation = await ensureOwnedConversation(userId, id);
 	if (conversation.status !== ConversationStatus.ACTIVE) {
@@ -207,6 +320,9 @@ const ask = async (
 			"Archived conversations cannot receive new questions.",
 			409,
 		);
+	}
+	if (!datasetId || datasetId === "system-db") {
+		return askSystemDatabase(id, question, media);
 	}
 	return queryService.runQuery(userId, datasetId, question, id, context);
 };

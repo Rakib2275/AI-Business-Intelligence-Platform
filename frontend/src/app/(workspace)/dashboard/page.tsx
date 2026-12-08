@@ -32,6 +32,7 @@ import {
 	workspaceQueries,
 	workspaceQueryKeys,
 } from "@/lib/workspace-queries";
+import { ResultChart } from "@/components/result-visual";
 import {
 	EmptyState,
 	ErrorNotice,
@@ -40,11 +41,39 @@ import {
 	StatusPill,
 } from "@/components/ui";
 
+type MlOverview = {
+	summary: {
+		totalForecastUnits: number;
+		recommendedStockUnits: number;
+		topFutureProduct: string;
+		criticalRestockCount: number;
+		anomalyDaysDetected: number;
+		forecastHorizonDays: number;
+	};
+	tierDistribution: Array<{ tier: string; count: number }>;
+	topFutureProducts: Array<{
+		product: string;
+		projectedDemand: number;
+		recommendedStock: number;
+	}>;
+	forecastTrend: Array<{ date: string; forecastSales: number }>;
+	restockRecommendations: Array<{
+		product: string;
+		demandTier: string;
+		projectedUnits: number;
+		recommendedInstallStock: number;
+		promoItems: number;
+		priority: string;
+		managerAction: string;
+	}>;
+};
+
 type OverviewState = {
 	datasets: Dataset[];
 	dashboards: Dashboard[];
 	conversations: Conversation[];
 	queries: QueryRecord[];
+	mlOverview: MlOverview | null;
 };
 
 const emptyOverview: OverviewState = {
@@ -52,6 +81,7 @@ const emptyOverview: OverviewState = {
 	dashboards: [],
 	conversations: [],
 	queries: [],
+	mlOverview: null,
 };
 
 const maxDatasetSize = 10 * 1024 * 1024;
@@ -76,11 +106,14 @@ export default function OverviewPage() {
 			queryClient.fetchQuery(workspaceQueries.dashboards(1, 6)),
 			queryClient.fetchQuery(workspaceQueries.conversations(1, 5)),
 			queryClient.fetchQuery(workspaceQueries.queryHistory()),
+			apiRequest<MlOverview>("/analytics/ml-overview"),
 		]);
-		const [datasets, dashboards, conversations, queries] = results;
-		const failures = results.filter((result) => result.status === "rejected");
-		if (failures.length === results.length) {
-			const firstFailure = failures[0];
+		const [datasets, dashboards, conversations, queries, mlOverview] = results;
+		const coreFailures = results
+			.slice(0, 4)
+			.filter((result) => result.status === "rejected");
+		if (coreFailures.length === 4) {
+			const firstFailure = coreFailures[0];
 			setError(
 				firstFailure?.status === "rejected"
 					? firstFailure.reason instanceof ApiError
@@ -96,8 +129,10 @@ export default function OverviewPage() {
 				conversations:
 					conversations.status === "fulfilled" ? conversations.value : [],
 				queries: queries.status === "fulfilled" ? queries.value : [],
+				mlOverview:
+					mlOverview.status === "fulfilled" ? mlOverview.value.data : null,
 			});
-			if (failures.length)
+			if (coreFailures.length)
 				setError("Some workspace information could not be loaded.");
 		}
 		setLoading(false);
@@ -205,6 +240,35 @@ export default function OverviewPage() {
 	const recentQueries = [...overview.queries].slice(0, 4);
 	const recentDatasets = overview.datasets.slice(0, 3);
 
+	const pieStatsRows = [
+		{ category: "Datasets", count: overview.datasets.length },
+		{ category: "Dashboards", count: overview.dashboards.length },
+		{ category: "Conversations", count: overview.conversations.length },
+		{ category: "Answered", count: successfulQueries.length },
+	].filter((item) => item.count > 0);
+
+	const barStatsRows =
+		overview.datasets.length >= 2
+			? overview.datasets.slice(0, 6).map((dataset) => ({
+					name:
+						dataset.name.length > 14
+							? `${dataset.name.slice(0, 12)}…`
+							: dataset.name,
+					rows: dataset.rowCount ?? 0,
+				}))
+			: [
+					{ metric: "Datasets", total: overview.datasets.length },
+					{ metric: "Dashboards", total: overview.dashboards.length },
+					{ metric: "Chats", total: overview.conversations.length },
+					{ metric: "Queries", total: overview.queries.length },
+				];
+	const hasAnyStats =
+		overview.datasets.length +
+			overview.dashboards.length +
+			overview.conversations.length +
+			overview.queries.length >
+		0;
+
 	return (
 		<>
 			<PageHeading
@@ -307,6 +371,182 @@ export default function OverviewPage() {
 					</div>
 				</article>
 			</section>
+
+			<div className="dashboard-bottom-grid">
+				<section className="panel">
+					<div className="panel-heading">
+						<div>
+							<div className="eyebrow">ML DEMAND TIERS</div>
+							<h2>Future sales tier distribution</h2>
+						</div>
+					</div>
+					{loading ? (
+						<LoadingBlock label="Loading ML pie chart" />
+					) : overview.mlOverview?.tierDistribution?.length ? (
+						<ResultChart
+							rows={overview.mlOverview.tierDistribution}
+							configuration={{
+								type: "PIE_CHART",
+								xAxis: "tier",
+								series: ["count"],
+							}}
+						/>
+					) : pieStatsRows.length >= 2 ? (
+						<ResultChart
+							rows={pieStatsRows}
+							configuration={{
+								type: "PIE_CHART",
+								xAxis: "category",
+								series: ["count"],
+							}}
+						/>
+					) : (
+						<div className="panel-blank">
+							Upload datasets or start conversations to see the pie chart breakdown.
+						</div>
+					)}
+				</section>
+				<section className="panel">
+					<div className="panel-heading">
+						<div>
+							<div className="eyebrow">TOP FUTURE SELLERS</div>
+							<h2>
+								{overview.mlOverview?.topFutureProducts?.length
+									? "Projected demand & required stock"
+									: overview.datasets.length >= 2
+										? "Rows per dataset"
+										: "Workspace activity"}
+							</h2>
+						</div>
+					</div>
+					{loading ? (
+						<LoadingBlock label="Loading bar chart" />
+					) : overview.mlOverview?.topFutureProducts?.length ? (
+						<ResultChart
+							rows={overview.mlOverview.topFutureProducts}
+							configuration={{
+								type: "BAR_CHART",
+								xAxis: "product",
+								series: ["projectedDemand", "recommendedStock"],
+							}}
+						/>
+					) : hasAnyStats ? (
+						<ResultChart
+							rows={barStatsRows}
+							configuration={{
+								type: "BAR_CHART",
+								xAxis: overview.datasets.length >= 2 ? "name" : "metric",
+								series: [overview.datasets.length >= 2 ? "rows" : "total"],
+							}}
+						/>
+					) : (
+						<div className="panel-blank">
+							Activity metrics will appear here once you add data or run queries.
+						</div>
+					)}
+				</section>
+			</div>
+
+			{overview.mlOverview && (
+				<>
+					<div className="section-heading">
+						<div>
+							<div className="eyebrow">EXECUTIVE ML INTELLIGENCE</div>
+							<h2>Inventory &amp; demand recommendations</h2>
+						</div>
+						<Link className="subtle-link" href="/forecasting">
+							Open forecasting <ArrowRight size={14} />
+						</Link>
+					</div>
+
+					<section className="stat-grid" aria-label="ML executive summary">
+						<article className="stat-card">
+							<div className="stat-label">14-DAY PROJECTED DEMAND</div>
+							<div className="stat-value">
+								{overview.mlOverview.summary.totalForecastUnits.toLocaleString()}
+							</div>
+							<div className="stat-foot">Predicted total units needed</div>
+						</article>
+						<article className="stat-card">
+							<div className="stat-label">RECOMMENDED NEW STOCK</div>
+							<div className="stat-value">
+								{overview.mlOverview.summary.recommendedStockUnits.toLocaleString()}
+							</div>
+							<div className="stat-foot">Includes 15% safety buffer</div>
+						</article>
+						<article className="stat-card">
+							<div className="stat-label">TOP FUTURE SELLER</div>
+							<div className="stat-value">
+								{overview.mlOverview.summary.topFutureProduct}
+							</div>
+							<div className="stat-foot">Highest projected category volume</div>
+						</article>
+						<article className="stat-card">
+							<div className="stat-label">RESTOCK PRIORITY</div>
+							<div className="stat-value">
+								{overview.mlOverview.summary.criticalRestockCount}
+							</div>
+							<div className="stat-foot">
+								Categories needing new stock ·{" "}
+								{overview.mlOverview.summary.anomalyDaysDetected} anomalies flagged
+							</div>
+						</article>
+					</section>
+
+					<div className="dashboard-bottom-grid">
+						<section className="panel">
+							<div className="panel-heading">
+								<div>
+									<div className="eyebrow">14-DAY OUTLOOK</div>
+									<h2>Daily sales forecast trend</h2>
+								</div>
+							</div>
+							<ResultChart
+								rows={overview.mlOverview.forecastTrend}
+								configuration={{
+									type: "LINE_CHART",
+									xAxis: "date",
+									series: ["forecastSales"],
+								}}
+							/>
+						</section>
+						<section className="panel">
+							<div className="panel-heading">
+								<div>
+									<div className="eyebrow">MANAGER ACTION PLAN</div>
+									<h2>Products needing new stock</h2>
+								</div>
+							</div>
+							<div className="result-table-wrap result-table-compact">
+								<table className="result-table">
+									<thead>
+										<tr>
+											<th>Product</th>
+											<th>Demand</th>
+											<th>New Stock</th>
+											<th>Priority</th>
+											<th>Action</th>
+										</tr>
+									</thead>
+									<tbody>
+										{overview.mlOverview.restockRecommendations.map((item) => (
+											<tr key={item.product}>
+												<td>
+													<strong>{item.product}</strong>
+												</td>
+												<td>{item.projectedUnits.toLocaleString()}</td>
+												<td>{item.recommendedInstallStock.toLocaleString()}</td>
+												<td>{item.priority}</td>
+												<td>{item.managerAction}</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+						</section>
+					</div>
+				</>
+			)}
 
 			<div className="section-heading">
 				<div>
