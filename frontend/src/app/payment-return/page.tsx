@@ -20,6 +20,8 @@ const getQueryValue = (query: URLSearchParams, ...names: string[]) => {
 	return null;
 };
 
+const executedReturnPromises = new Map<string, Promise<void>>();
+
 export default function PaymentReturnPage() {
 	const [result, setResult] = useState<ReturnState>({ status: "loading" });
 
@@ -30,10 +32,11 @@ export default function PaymentReturnPage() {
 			const orderId = getQueryValue(query, "orderId");
 			const paymentID = getQueryValue(query, "paymentID", "paymentId");
 			const gatewayStatus = getQueryValue(query, "status")?.toLowerCase();
+			const isCancelled =
+				gatewayStatus === "cancel" || gatewayStatus === "cancelled";
+			const isFailed = gatewayStatus === "failure" || gatewayStatus === "failed";
 
-			if (!orderId || !paymentID) {
-				const isCancelled =
-					gatewayStatus === "cancel" || gatewayStatus === "cancelled";
+			if (!orderId || !paymentID || isCancelled || isFailed) {
 				if (orderId && isCancelled) {
 					try {
 						await apiRequest(`/payments/orders/${encodeURIComponent(orderId)}/cancel`, {
@@ -51,8 +54,9 @@ export default function PaymentReturnPage() {
 							? { status: "cancelled" }
 							: {
 									status: "failed",
-									message:
-										"bKash did not return the payment confirmation details. If money was deducted, contact support with your transaction ID.",
+									message: isFailed
+										? "bKash reported that the payment was not completed."
+										: "bKash did not return the payment confirmation details. If money was deducted, contact support with your transaction ID.",
 								},
 					);
 				}
@@ -60,10 +64,16 @@ export default function PaymentReturnPage() {
 			}
 
 			try {
-				await apiRequest("/payments/bkash/execute", {
-					method: "POST",
-					body: { orderId, paymentID },
-				});
+				const key = `${orderId}:${paymentID}`;
+				let pending = executedReturnPromises.get(key);
+				if (!pending) {
+					pending = apiRequest("/payments/bkash/execute", {
+						method: "POST",
+						body: { orderId, paymentID },
+					}).then(() => undefined);
+					executedReturnPromises.set(key, pending);
+				}
+				await pending;
 				if (active) setResult({ status: "success" });
 			} catch (caught) {
 				console.error("Could not confirm bKash payment:", caught);

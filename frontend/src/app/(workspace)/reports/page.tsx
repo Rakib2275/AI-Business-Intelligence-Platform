@@ -14,22 +14,70 @@ export default function ReportsPage() {
 	const [generating, setGenerating] = useState(false);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
+	const [liveReport, setLiveReport] = useState<{
+		summary: {
+			totalProducts?: number;
+			totalOrders?: number;
+			paidRevenue?: number;
+			totalForecastUnits: number;
+			recommendedStockUnits: number;
+			topFutureProduct: string;
+			criticalRestockCount: number;
+			anomalyDaysDetected: number;
+		};
+		tierDistribution: Array<{ tier: string; count: number }>;
+		restockRecommendations: Array<{
+			product: string;
+			demandTier: string;
+			projectedUnits: number;
+			recommendedInstallStock: number;
+			priority: string;
+			managerAction: string;
+		}>;
+	} | null>(null);
 
 	useEffect(() => {
 		let active = true;
-		apiRequest<QueryRecord[]>("/query/history")
-			.then((response) => {
-				if (active) {
-					setQueries(response.data.filter((query) => query.status === "SUCCESS"));
-				}
-			})
-			.catch((caught: unknown) => {
-				if (active) {
+		Promise.allSettled([
+			apiRequest<QueryRecord[]>("/query/history"),
+			apiRequest<{
+				summary: {
+					totalProducts?: number;
+					totalOrders?: number;
+					paidRevenue?: number;
+					totalForecastUnits: number;
+					recommendedStockUnits: number;
+					topFutureProduct: string;
+					criticalRestockCount: number;
+					anomalyDaysDetected: number;
+				};
+				tierDistribution: Array<{ tier: string; count: number }>;
+				restockRecommendations: Array<{
+					product: string;
+					demandTier: string;
+					projectedUnits: number;
+					recommendedInstallStock: number;
+					priority: string;
+					managerAction: string;
+				}>;
+			}>("/analytics/ml-overview"),
+		])
+			.then(([historyRes, mlRes]) => {
+				if (!active) return;
+				if (historyRes.status === "fulfilled") {
+					setQueries(
+						historyRes.value.data.filter((query) => query.status === "SUCCESS"),
+					);
+				} else {
+					const caught = historyRes.reason;
 					setError(
 						caught instanceof ApiError
 							? caught.message
 							: "Query history could not be loaded.",
 					);
+				}
+				if (mlRes.status === "fulfilled") {
+					setLiveReport(mlRes.value.data);
 				}
 			})
 			.finally(() => {
@@ -116,12 +164,150 @@ export default function ReportsPage() {
 			{loading ? (
 				<LoadingBlock label="Loading successful queries" />
 			) : queries.length === 0 ? (
-				<section className="panel panel-empty">
-					<EmptyState
-						title="No successful queries yet"
-						description="Ask a question about a dataset first. Successful results can be included in an AI-generated report."
-					/>
-				</section>
+				liveReport ? (
+					<div style={{ fontSize: "16px" }}>
+						<section className="panel forecast-panel" style={{ marginBottom: "20px" }}>
+							<div
+								style={{
+									display: "flex",
+									justifyContent: "space-between",
+									alignItems: "center",
+									flexWrap: "wrap",
+									gap: "12px",
+								}}
+							>
+								<div>
+									<div className="eyebrow" style={{ fontSize: "13px" }}>
+										LIVE SYSTEM EXECUTIVE REPORT
+									</div>
+									<h2 style={{ fontSize: "24px", margin: "4px 0" }}>
+										Business Intelligence &amp; Inventory Summary
+									</h2>
+									<p style={{ fontSize: "14px", color: "#475467", margin: 0 }}>
+										Generated directly from your live PostgreSQL database &amp; ML models.
+									</p>
+								</div>
+								<button
+									type="button"
+									className="button button-primary"
+									onClick={() => window.print()}
+								>
+									<Download size={16} /> Print / Save PDF
+								</button>
+							</div>
+						</section>
+
+						<section className="stat-grid" aria-label="Executive report KPIs" style={{ marginBottom: "20px" }}>
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>PAID REVENUE</div>
+								<div className="stat-value" style={{ fontSize: "32px" }}>
+									৳ {(liveReport.summary.paidRevenue ?? 0).toLocaleString()}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>
+									Across {liveReport.summary.totalOrders ?? 0} total orders
+								</div>
+							</article>
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>14-DAY DEMAND</div>
+								<div className="stat-value" style={{ fontSize: "32px" }}>
+									{liveReport.summary.totalForecastUnits.toLocaleString()}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>
+									Recommended stock: {liveReport.summary.recommendedStockUnits.toLocaleString()}
+								</div>
+							</article>
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>TOP SELLER</div>
+								<div className="stat-value" style={{ fontSize: "28px" }}>
+									{liveReport.summary.topFutureProduct}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>
+									{liveReport.summary.criticalRestockCount} priority restock item(s)
+								</div>
+							</article>
+						</section>
+
+						<div
+							className="dashboard-bottom-grid"
+							style={{
+								display: "grid",
+								gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+								gap: "20px",
+								alignItems: "stretch",
+							}}
+						>
+							<section
+								className="panel"
+								style={{ height: "100%", display: "flex", flexDirection: "column" }}
+							>
+								<div className="panel-heading">
+									<div>
+										<div className="eyebrow" style={{ fontSize: "13px" }}>KEY FINDINGS</div>
+										<h2 style={{ fontSize: "22px" }}>Order &amp; Catalog Health</h2>
+									</div>
+								</div>
+								<ul style={{ margin: 0, paddingLeft: "20px", lineHeight: 1.8, fontSize: "15px" }}>
+									<li>
+										Catalog contains <strong>{liveReport.summary.totalProducts ?? 0}</strong> active product(s) with{" "}
+										<strong>{liveReport.summary.totalOrders ?? 0}</strong> total customer orders.
+									</li>
+									<li>
+										Top-performing product: <strong>{liveReport.summary.topFutureProduct}</strong>.
+									</li>
+									{liveReport.tierDistribution.map((row) => (
+										<li key={row.tier}>
+											Order status <strong>{row.tier}</strong>: {row.count} order(s)
+										</li>
+									))}
+									<li>
+										Anomaly spikes detected: <strong>{liveReport.summary.anomalyDaysDetected}</strong>
+									</li>
+								</ul>
+							</section>
+
+							<section
+								className="panel"
+								style={{ height: "100%", display: "flex", flexDirection: "column" }}
+							>
+								<div className="panel-heading">
+									<div>
+										<div className="eyebrow" style={{ fontSize: "13px" }}>RECOMMENDATIONS</div>
+										<h2 style={{ fontSize: "22px" }}>Inventory Action Plan</h2>
+									</div>
+								</div>
+								<div className="result-table-wrap">
+									<table className="result-table" style={{ fontSize: "15px" }}>
+										<thead>
+											<tr>
+												<th style={{ fontSize: "14px" }}>Product</th>
+												<th style={{ fontSize: "14px" }}>Projected</th>
+												<th style={{ fontSize: "14px" }}>New Stock</th>
+												<th style={{ fontSize: "14px" }}>Priority</th>
+											</tr>
+										</thead>
+										<tbody>
+											{liveReport.restockRecommendations.map((item) => (
+												<tr key={item.product}>
+													<td><strong>{item.product}</strong></td>
+													<td>{item.projectedUnits.toLocaleString()}</td>
+													<td>{item.recommendedInstallStock.toLocaleString()}</td>
+													<td>{item.priority}</td>
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</div>
+							</section>
+						</div>
+					</div>
+				) : (
+					<section className="panel panel-empty">
+						<EmptyState
+							title="No successful queries yet"
+							description="Ask a question about a dataset first. Successful results can be included in an AI-generated report."
+						/>
+					</section>
+				)
 			) : (
 				<section className="panel forecast-panel">
 					<div className="forecast-panel-heading">

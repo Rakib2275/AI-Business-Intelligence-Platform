@@ -103,7 +103,7 @@ const startProductCheckout = async (userId: string, productId: string) => {
 					headers: await bkashHeaders(),
 					body: JSON.stringify({
 						mode: "0011",
-						payerReference: userId,
+						payerReference: order.merchantInvoiceNumber,
 						callbackURL: paymentReturnUrl(order.id),
 						amount: Number(order.amount).toFixed(2),
 						currency: order.currency,
@@ -158,72 +158,108 @@ const startProductCheckout = async (userId: string, productId: string) => {
 	}
 };
 
+const inFlightExecutions = new Map<
+	string,
+	Promise<{ orderId: string; status: PamentStatus }>
+>();
+
 const completeProductCheckout = async (orderId: string, paymentId: string) => {
-	const order = await prisma.productOrder.findUnique({
-		where: { id: orderId },
-		select: {
-			id: true,
-			status: true,
-			amount: true,
-			merchantInvoiceNumber: true,
-			bkashPaymentId: true,
-		},
-	});
-	if (!order) throw new AppError("Payment order not found.", 404);
-	if (order.bkashPaymentId !== paymentId) {
-		throw new AppError("Payment does not match this order.", 400);
-	}
-	if (order.status === PamentStatus.PAID) {
-		return { orderId: order.id, status: order.status };
+	const existingExecution = inFlightExecutions.get(orderId);
+	if (existingExecution) {
+		return existingExecution;
 	}
 
-	const response = await fetch(
-		`${config.bkash_base_url}/tokenized/checkout/execute`,
-		{
-			method: "POST",
-			headers: await bkashHeaders(),
-			body: JSON.stringify({ paymentID: paymentId }),
-		},
-	);
-	const result = await getProviderResponse<BkashExecuteResponse>(response);
-
-	const amountMatches =
-		typeof result.amount === "string" &&
-		Math.round(Number(result.amount) * 100) ===
-			Math.round(Number(order.amount) * 100);
-	const paymentSucceeded =
-		result.statusCode === "0000" &&
-		result.transactionStatus === "Completed" &&
-		result.paymentID === paymentId &&
-		result.merchantInvoiceNumber === order.merchantInvoiceNumber &&
-		amountMatches &&
-		typeof result.trxID === "string" &&
-		result.trxID.length > 0;
-
-	if (!paymentSucceeded) {
-		if (result.statusCode === "0000") {
-			await prisma.productOrder.update({
-				where: { id: order.id },
-				data: { status: PamentStatus.FAILED },
-			});
+	const executionPromise = (async () => {
+		const order = await prisma.productOrder.findUnique({
+			where: { id: orderId },
+			select: {
+				id: true,
+				status: true,
+				amount: true,
+				merchantInvoiceNumber: true,
+				bkashPaymentId: true,
+			},
+		});
+		if (!order) throw new AppError("Payment order not found.", 404);
+		if (order.bkashPaymentId !== paymentId) {
+			throw new AppError("Payment does not match this order.", 400);
 		}
-		throw new AppError(
-			result.statusMessage || "bKash could not confirm this payment.",
-			402,
+		if (order.status === PamentStatus.PAID) {
+			return { orderId: order.id, status: order.status };
+		}
+
+		const response = await fetch(
+			`${config.bkash_base_url}/tokenized/checkout/execute`,
+			{
+				method: "POST",
+				headers: await bkashHeaders(),
+				body: JSON.stringify({ paymentID: paymentId }),
+			},
 		);
+		let result = await getProviderResponse<BkashExecuteResponse>(response);
+
+		// If bKash reports execution was already called, query payment status
+		if (result.statusCode === "2117") {
+			const statusResponse = await fetch(
+				`${config.bkash_base_url}/tokenized/checkout/payment/status`,
+				{
+					method: "POST",
+					headers: await bkashHeaders(),
+					body: JSON.stringify({ paymentID: paymentId }),
+				},
+			);
+			result = await getProviderResponse<BkashExecuteResponse>(statusResponse);
+		}
+
+		const invoiceMatch =
+			result.merchantInvoiceNumber === order.merchantInvoiceNumber ||
+			(result as Record<string, unknown>).merchantInvoice ===
+				order.merchantInvoiceNumber;
+		const amountMatches =
+			typeof result.amount === "string" &&
+			Math.round(Number(result.amount) * 100) ===
+				Math.round(Number(order.amount) * 100);
+		const paymentSucceeded =
+			result.statusCode === "0000" &&
+			result.transactionStatus === "Completed" &&
+			result.paymentID === paymentId &&
+			invoiceMatch &&
+			amountMatches &&
+			typeof result.trxID === "string" &&
+			result.trxID.length > 0;
+
+		if (!paymentSucceeded) {
+			if (result.statusCode === "0000" && result.transactionStatus !== "Completed") {
+				await prisma.productOrder.update({
+					where: { id: order.id },
+					data: { status: PamentStatus.FAILED },
+				});
+			}
+			throw new AppError(
+				result.statusMessage || "bKash could not confirm this payment.",
+				402,
+			);
+		}
+
+		const paidOrder = await prisma.productOrder.update({
+			where: { id: order.id },
+			data: {
+				status: PamentStatus.PAID,
+				bkashTrxId: result.trxID,
+				paidAt: new Date(),
+			},
+			select: { id: true, status: true },
+		});
+
+		return { orderId: paidOrder.id, status: paidOrder.status };
+	})();
+
+	inFlightExecutions.set(orderId, executionPromise);
+	try {
+		return await executionPromise;
+	} finally {
+		inFlightExecutions.delete(orderId);
 	}
-
-	const paidOrder = await prisma.productOrder.update({
-		where: { id: order.id },
-		data: {
-			status: PamentStatus.PAID,
-			bkashTrxId: result.trxID,
-			paidAt: new Date(),
-		},
-		select: { id: true, status: true },
-	});
-
-	return { orderId: paidOrder.id, status: paidOrder.status };
 };
 
 const cancelProductCheckout = async (userId: string, orderId: string) => {
@@ -239,8 +275,81 @@ const cancelProductCheckout = async (userId: string, orderId: string) => {
 	});
 };
 
+const getAdminSalesReport = async () => {
+	const orders = await prisma.productOrder.findMany({
+		orderBy: { createdAt: "desc" },
+		select: {
+			id: true,
+			amount: true,
+			currency: true,
+			status: true,
+			bkashTrxId: true,
+			paidAt: true,
+			createdAt: true,
+			product: {
+				select: { id: true, name: true, title: true, brand: true },
+			},
+			user: {
+				select: { id: true, name: true, email: true },
+			},
+		},
+	});
+
+	let totalPaidRevenue = 0;
+	let totalPaidOrders = 0;
+	const byProduct = new Map<
+		string,
+		{
+			productId: string;
+			name: string;
+			brand: string;
+			paidOrders: number;
+			totalOrders: number;
+			paidRevenue: number;
+		}
+	>();
+
+	for (const order of orders) {
+		const amt = Number(order.amount);
+		const isPaid = order.status === PamentStatus.PAID;
+		if (isPaid) {
+			totalPaidRevenue += amt;
+			totalPaidOrders += 1;
+		}
+		const existing = byProduct.get(order.product.id) ?? {
+			productId: order.product.id,
+			name: order.product.name,
+			brand: order.product.brand,
+			paidOrders: 0,
+			totalOrders: 0,
+			paidRevenue: 0,
+		};
+		existing.totalOrders += 1;
+		if (isPaid) {
+			existing.paidOrders += 1;
+			existing.paidRevenue += amt;
+		}
+		byProduct.set(order.product.id, existing);
+	}
+
+	const productBreakdown = Array.from(byProduct.values()).sort(
+		(a, b) => b.paidRevenue - a.paidRevenue || b.totalOrders - a.totalOrders,
+	);
+
+	return {
+		summary: {
+			totalPaidRevenue,
+			totalPaidOrders,
+			totalOrders: orders.length,
+		},
+		productBreakdown,
+		orders,
+	};
+};
+
 export const paymentService = {
 	startProductCheckout,
 	completeProductCheckout,
 	cancelProductCheckout,
+	getAdminSalesReport,
 };

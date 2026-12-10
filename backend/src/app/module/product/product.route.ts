@@ -21,4 +21,11 @@ router.post(
 	productController.createProduct,
 );
 
+router.post(
+	"/bulk-upload",
+	auth(Role.ADMIN, Role.SUPER_ADMIN, Role.SELLER),
+	productPhotoUpload.single("file"),
+	productController.bulkUploadProducts,
+);
+
 export const productRoute = router;

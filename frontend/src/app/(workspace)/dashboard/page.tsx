@@ -372,8 +372,19 @@ export default function OverviewPage() {
 				</article>
 			</section>
 
-			<div className="dashboard-bottom-grid">
-				<section className="panel">
+			<div
+				className="dashboard-bottom-grid"
+				style={{
+					display: "grid",
+					gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+					gap: "20px",
+					alignItems: "stretch",
+				}}
+			>
+				<section
+					className="panel"
+					style={{ height: "100%", display: "flex", flexDirection: "column" }}
+				>
 					<div className="panel-heading">
 						<div>
 							<div className="eyebrow">ML DEMAND TIERS</div>
@@ -406,7 +417,10 @@ export default function OverviewPage() {
 						</div>
 					)}
 				</section>
-				<section className="panel">
+				<section
+					className="panel"
+					style={{ height: "100%", display: "flex", flexDirection: "column" }}
+				>
 					<div className="panel-heading">
 						<div>
 							<div className="eyebrow">TOP FUTURE SELLERS</div>
@@ -493,8 +507,19 @@ export default function OverviewPage() {
 						</article>
 					</section>
 
-					<div className="dashboard-bottom-grid">
-						<section className="panel">
+					<div
+						className="dashboard-bottom-grid"
+						style={{
+							display: "grid",
+							gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+							gap: "20px",
+							alignItems: "stretch",
+						}}
+					>
+						<section
+							className="panel"
+							style={{ height: "100%", display: "flex", flexDirection: "column" }}
+						>
 							<div className="panel-heading">
 								<div>
 									<div className="eyebrow">14-DAY OUTLOOK</div>
@@ -510,7 +535,10 @@ export default function OverviewPage() {
 								}}
 							/>
 						</section>
-						<section className="panel">
+						<section
+							className="panel"
+							style={{ height: "100%", display: "flex", flexDirection: "column" }}
+						>
 							<div className="panel-heading">
 								<div>
 									<div className="eyebrow">MANAGER ACTION PLAN</div>

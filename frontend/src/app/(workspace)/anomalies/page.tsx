@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, Database, Sparkles } from "lucide-react";
 import { ApiError, apiRequest, jsonRequest } from "@/lib/api";
 import type { Dataset } from "@/lib/types";
+import { ResultChart } from "@/components/result-visual";
 import { EmptyState, ErrorNotice, LoadingBlock, PageHeading } from "@/components/ui";
 
 type DatasetColumn = {
@@ -62,22 +63,57 @@ export default function AnomaliesPage() {
 	const [loadingSchema, setLoadingSchema] = useState(false);
 	const [busy, setBusy] = useState<"train" | "detect" | null>(null);
 	const [error, setError] = useState("");
+	const [liveAnomaly, setLiveAnomaly] = useState<{
+		summary: {
+			totalOrders?: number;
+			paidRevenue?: number;
+			anomalyDaysDetected: number;
+			criticalRestockCount: number;
+		};
+		tierDistribution: Array<{ tier: string; count: number }>;
+		restockRecommendations: Array<{
+			product: string;
+			demandTier: string;
+			priority: string;
+			managerAction: string;
+		}>;
+	} | null>(null);
 
 	useEffect(() => {
 		let active = true;
-		apiRequest<Dataset[]>("/business-data")
-			.then((response) => {
+		Promise.allSettled([
+			apiRequest<Dataset[]>("/business-data"),
+			apiRequest<{
+				summary: {
+					totalOrders?: number;
+					paidRevenue?: number;
+					anomalyDaysDetected: number;
+					criticalRestockCount: number;
+				};
+				tierDistribution: Array<{ tier: string; count: number }>;
+				restockRecommendations: Array<{
+					product: string;
+					demandTier: string;
+					priority: string;
+					managerAction: string;
+				}>;
+			}>("/analytics/ml-overview"),
+		])
+			.then(([datasetRes, mlRes]) => {
 				if (!active) return;
-				setDatasets(response.data);
-				if (response.data[0]) setDatasetId(response.data[0].id);
-			})
-			.catch((caught: unknown) => {
-				if (active) {
+				if (datasetRes.status === "fulfilled") {
+					setDatasets(datasetRes.value.data);
+					if (datasetRes.value.data[0]) setDatasetId(datasetRes.value.data[0].id);
+				} else {
+					const caught = datasetRes.reason;
 					setError(
 						caught instanceof ApiError
 							? caught.message
 							: "Datasets could not be loaded.",
 					);
+				}
+				if (mlRes.status === "fulfilled") {
+					setLiveAnomaly(mlRes.value.data);
 				}
 			})
 			.finally(() => {
@@ -202,12 +238,104 @@ export default function AnomaliesPage() {
 			{loadingDatasets ? (
 				<LoadingBlock label="Loading datasets" />
 			) : datasets.length === 0 ? (
-				<section className="panel panel-empty">
-					<EmptyState
-						title="Upload a dataset to begin"
-						description="Anomaly detection needs a dataset with numeric columns."
-					/>
-				</section>
+				liveAnomaly ? (
+					<div style={{ fontSize: "16px" }}>
+						<section className="stat-grid" aria-label="Live system anomaly summary">
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>TOTAL SYSTEM ORDERS</div>
+								<div className="stat-value" style={{ fontSize: "34px" }}>
+									{(liveAnomaly.summary.totalOrders ?? 0).toLocaleString()}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>Monitored in PostgreSQL</div>
+							</article>
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>ANOMALY DAYS FLAGGED</div>
+								<div className="stat-value" style={{ fontSize: "34px" }}>
+									{liveAnomaly.summary.anomalyDaysDetected}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>Outlier spikes detected</div>
+							</article>
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>RESTOCK ALERTS</div>
+								<div className="stat-value" style={{ fontSize: "34px" }}>
+									{liveAnomaly.summary.criticalRestockCount}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>High-velocity items flagged</div>
+							</article>
+						</section>
+
+						<div
+							className="dashboard-bottom-grid"
+							style={{
+								marginTop: "20px",
+								display: "grid",
+								gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+								gap: "20px",
+								alignItems: "stretch",
+							}}
+						>
+							<section
+								className="panel anomalies-pie-lg"
+								style={{ height: "100%", minHeight: "360px", display: "flex", flexDirection: "column" }}
+							>
+								<div className="panel-heading">
+									<div>
+										<div className="eyebrow" style={{ fontSize: "13px" }}>ORDER HEALTH</div>
+										<h2 style={{ fontSize: "22px" }}>Order status distribution</h2>
+									</div>
+								</div>
+								<ResultChart
+									rows={liveAnomaly.tierDistribution}
+									configuration={{
+										type: "PIE_CHART",
+										xAxis: "tier",
+										series: ["count"],
+									}}
+								/>
+							</section>
+							<section
+								className="panel anomalies-pie-lg"
+								style={{ height: "100%", minHeight: "360px", display: "flex", flexDirection: "column" }}
+							>
+								<div className="panel-heading">
+									<div>
+										<div className="eyebrow" style={{ fontSize: "13px" }}>SYSTEM ALERTS</div>
+										<h2 style={{ fontSize: "22px" }}>Product risk &amp; stock monitor</h2>
+									</div>
+								</div>
+								<div className="result-table-wrap">
+									<table className="result-table" style={{ fontSize: "15px" }}>
+										<thead>
+											<tr>
+												<th style={{ fontSize: "14px" }}>Product</th>
+												<th style={{ fontSize: "14px" }}>Tier</th>
+												<th style={{ fontSize: "14px" }}>Priority</th>
+												<th style={{ fontSize: "14px" }}>Action</th>
+											</tr>
+										</thead>
+										<tbody>
+											{liveAnomaly.restockRecommendations.map((item) => (
+												<tr key={item.product}>
+													<td><strong>{item.product}</strong></td>
+													<td>{item.demandTier}</td>
+													<td>{item.priority}</td>
+													<td>{item.managerAction}</td>
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</div>
+							</section>
+						</div>
+					</div>
+				) : (
+					<section className="panel panel-empty">
+						<EmptyState
+							title="Upload a dataset to begin"
+							description="Anomaly detection needs a dataset with numeric columns."
+						/>
+					</section>
+				)
 			) : (
 				<>
 					<section className="panel forecast-panel">
