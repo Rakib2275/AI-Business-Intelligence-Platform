@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, Database, Sparkles } from "lucide-react";
 import { ApiError, apiRequest, jsonRequest } from "@/lib/api";
 import type { Dataset } from "@/lib/types";
+import { ResultChart } from "@/components/result-visual";
 import { EmptyState, ErrorNotice, LoadingBlock, PageHeading } from "@/components/ui";
 
 type DatasetColumn = {
@@ -59,22 +60,61 @@ export default function ForecastingPage() {
 	const [loadingSchema, setLoadingSchema] = useState(false);
 	const [busy, setBusy] = useState<"train" | "predict" | null>(null);
 	const [error, setError] = useState("");
+	const [liveForecast, setLiveForecast] = useState<{
+		summary: {
+			totalForecastUnits: number;
+			recommendedStockUnits: number;
+			topFutureProduct: string;
+			forecastHorizonDays: number;
+		};
+		forecastTrend: Array<{ date: string; forecastSales: number }>;
+		restockRecommendations: Array<{
+			product: string;
+			demandTier: string;
+			projectedUnits: number;
+			recommendedInstallStock: number;
+			priority: string;
+			managerAction: string;
+		}>;
+	} | null>(null);
 
 	useEffect(() => {
 		let active = true;
-		apiRequest<Dataset[]>("/business-data")
-			.then((response) => {
+		Promise.allSettled([
+			apiRequest<Dataset[]>("/business-data"),
+			apiRequest<{
+				summary: {
+					totalForecastUnits: number;
+					recommendedStockUnits: number;
+					topFutureProduct: string;
+					forecastHorizonDays: number;
+				};
+				forecastTrend: Array<{ date: string; forecastSales: number }>;
+				restockRecommendations: Array<{
+					product: string;
+					demandTier: string;
+					projectedUnits: number;
+					recommendedInstallStock: number;
+					priority: string;
+					managerAction: string;
+				}>;
+			}>("/analytics/ml-overview"),
+		])
+			.then(([datasetRes, mlRes]) => {
 				if (!active) return;
-				setDatasets(response.data);
-				if (response.data[0]) setDatasetId(response.data[0].id);
-			})
-			.catch((caught: unknown) => {
-				if (active) {
+				if (datasetRes.status === "fulfilled") {
+					setDatasets(datasetRes.value.data);
+					if (datasetRes.value.data[0]) setDatasetId(datasetRes.value.data[0].id);
+				} else {
+					const caught = datasetRes.reason;
 					setError(
 						caught instanceof ApiError
 							? caught.message
 							: "Datasets could not be loaded.",
 					);
+				}
+				if (mlRes.status === "fulfilled") {
+					setLiveForecast(mlRes.value.data);
 				}
 			})
 			.finally(() => {
@@ -220,12 +260,104 @@ export default function ForecastingPage() {
 			{loadingDatasets ? (
 				<LoadingBlock label="Loading datasets" />
 			) : datasets.length === 0 ? (
-				<section className="panel panel-empty">
-					<EmptyState
-						title="Upload a dataset to begin"
-						description="Forecasting needs a dataset with a date column and a numeric measure."
-					/>
-				</section>
+				liveForecast ? (
+					<div style={{ fontSize: "16px" }}>
+						<section className="stat-grid" aria-label="Live system forecast summary">
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>14-DAY PROJECTED DEMAND</div>
+								<div className="stat-value" style={{ fontSize: "34px" }}>
+									{liveForecast.summary.totalForecastUnits.toLocaleString()}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>Predicted orders from live PostgreSQL</div>
+							</article>
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>RECOMMENDED NEW STOCK</div>
+								<div className="stat-value" style={{ fontSize: "34px" }}>
+									{liveForecast.summary.recommendedStockUnits.toLocaleString()}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>Includes 15% safety buffer</div>
+							</article>
+							<article className="stat-card">
+								<div className="stat-label" style={{ fontSize: "13px" }}>TOP FUTURE SELLER</div>
+								<div className="stat-value" style={{ fontSize: "30px" }}>
+									{liveForecast.summary.topFutureProduct}
+								</div>
+								<div className="stat-foot" style={{ fontSize: "14px" }}>Highest projected product demand</div>
+							</article>
+						</section>
+
+						<div
+							className="dashboard-bottom-grid"
+							style={{
+								marginTop: "20px",
+								display: "grid",
+								gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+								gap: "20px",
+								alignItems: "stretch",
+							}}
+						>
+							<section
+								className="panel"
+								style={{ height: "100%", display: "flex", flexDirection: "column" }}
+							>
+								<div className="panel-heading">
+									<div>
+										<div className="eyebrow" style={{ fontSize: "13px" }}>LIVE SYSTEM DATABASE</div>
+										<h2 style={{ fontSize: "22px" }}>14-Day Sales Forecast Trend</h2>
+									</div>
+								</div>
+								<ResultChart
+									rows={liveForecast.forecastTrend}
+									configuration={{
+										type: "LINE_CHART",
+										xAxis: "date",
+										series: ["forecastSales"],
+									}}
+								/>
+							</section>
+							<section
+								className="panel"
+								style={{ height: "100%", display: "flex", flexDirection: "column" }}
+							>
+								<div className="panel-heading">
+									<div>
+										<div className="eyebrow" style={{ fontSize: "13px" }}>RESTOCK PLAN</div>
+										<h2 style={{ fontSize: "22px" }}>Future Demand by Product</h2>
+									</div>
+								</div>
+								<div className="result-table-wrap">
+									<table className="result-table" style={{ fontSize: "15px" }}>
+										<thead>
+											<tr>
+												<th style={{ fontSize: "14px" }}>Product</th>
+												<th style={{ fontSize: "14px" }}>Projected</th>
+												<th style={{ fontSize: "14px" }}>New Stock</th>
+												<th style={{ fontSize: "14px" }}>Priority</th>
+											</tr>
+										</thead>
+										<tbody>
+											{liveForecast.restockRecommendations.map((item) => (
+												<tr key={item.product}>
+													<td><strong>{item.product}</strong></td>
+													<td>{item.projectedUnits.toLocaleString()}</td>
+													<td>{item.recommendedInstallStock.toLocaleString()}</td>
+													<td>{item.priority}</td>
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</div>
+							</section>
+						</div>
+					</div>
+				) : (
+					<section className="panel panel-empty">
+						<EmptyState
+							title="Upload a dataset to begin"
+							description="Forecasting needs a dataset with a date column and a numeric measure."
+						/>
+					</section>
+				)
 			) : (
 				<>
 					<section className="panel forecast-panel">

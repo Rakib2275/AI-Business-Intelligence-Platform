@@ -73,8 +73,21 @@ const cancelProductCheckout = catchAsync(
 	},
 );
 
+const getAdminSalesReport = catchAsync(
+	async (_req: Request, res: Response) => {
+		const result = await paymentService.getAdminSalesReport();
+		sendResponse(res, {
+			statusCode: httpStatus.OK,
+			success: true,
+			message: "Admin sales report retrieved successfully.",
+			data: result,
+		});
+	},
+);
+
 export const paymentController = {
 	startProductCheckout,
 	completeProductCheckout,
 	cancelProductCheckout,
+	getAdminSalesReport,
 };

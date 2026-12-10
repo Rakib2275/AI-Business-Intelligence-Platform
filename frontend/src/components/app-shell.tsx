@@ -30,6 +30,7 @@ import { AccountMenu } from "@/components/account-menu";
 const navItems = [
 	{ label: "Home", href: "/", icon: House },
 	{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, admin: true },
+	{ label: "Sales report", href: "/admin/sales", icon: BarChart3, admin: true },
 	{ label: "Seller dashboard", href: "/seller/dashboard", icon: LayoutDashboard, seller: true },
 	{ label: "Sales", href: "/seller/sales", icon: BarChart3, seller: true },
 	{ label: "Ask your data", href: "/conversations", icon: MessageSquareText, analysis: true },

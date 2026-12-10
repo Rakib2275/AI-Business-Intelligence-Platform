@@ -54,8 +54,30 @@ const getPublicProducts = catchAsync(async (_req: Request, res: Response) => {
 	});
 });
 
+const bulkUploadProducts = catchAsync(async (req: Request, res: Response) => {
+	const userId = req.user?.userId;
+	if (!userId) {
+		throw new AppError("Unauthorized", httpStatus.UNAUTHORIZED);
+	}
+
+	const result = await productService.bulkUploadProducts(
+		userId,
+		req.file,
+		getAuditRequestContext(req),
+		req.user?.role === Role.SELLER ? userId : undefined,
+	);
+
+	sendResponse(res, {
+		statusCode: httpStatus.CREATED,
+		success: true,
+		message: `${result.insertedCount} product(s) uploaded successfully.`,
+		data: result,
+	});
+});
+
 export const productController = {
 	createProduct,
+	bulkUploadProducts,
 	getPublicProducts,
 	getSellerProducts,
 };

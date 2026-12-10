@@ -17,4 +17,10 @@ router.post(
 	paymentController.cancelProductCheckout,
 );
 
+router.get(
+	"/admin/sales",
+	auth(Role.ADMIN, Role.SUPER_ADMIN),
+	paymentController.getAdminSalesReport,
+);
+
 export const paymentRoute = router;

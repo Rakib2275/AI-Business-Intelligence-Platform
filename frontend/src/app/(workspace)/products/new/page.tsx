@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ImagePlus, Upload } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { ArrowLeft, FileSpreadsheet, ImagePlus, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, apiRequest } from "@/lib/api";
@@ -22,6 +22,7 @@ export default function AddProductPage() {
 	const { user } = useSession();
 	const router = useRouter();
 	const fileInputRef = useRef<HTMLInputElement>(null);
+	const csvInputRef = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState("");
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
@@ -33,6 +34,9 @@ export default function AddProductPage() {
 	const [error, setError] = useState("");
 	const [success, setSuccess] = useState("");
 	const [saving, setSaving] = useState(false);
+	const [bulkUploading, setBulkUploading] = useState(false);
+	const [bulkError, setBulkError] = useState("");
+	const [bulkSuccess, setBulkSuccess] = useState("");
 	const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
 	const isSeller = user?.role === "SELLER";
 	const backPath = isSeller ? "/seller/dashboard" : "/dashboard";
@@ -109,6 +113,38 @@ export default function AddProductPage() {
 		}
 	};
 
+	const handleBulkCsvUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+		const file = event.target.files?.[0];
+		event.target.value = "";
+		if (!file) return;
+		setBulkError("");
+		setBulkSuccess("");
+		if (!/\.(csv|xls|xlsx)$/i.test(file.name)) {
+			setBulkError("Choose a CSV, XLS, or XLSX file.");
+			return;
+		}
+		const formData = new FormData();
+		formData.append("file", file);
+		setBulkUploading(true);
+		try {
+			const response = await apiRequest<{ insertedCount: number; fileName: string }>(
+				"/products/bulk-upload",
+				{ method: "POST", body: formData },
+			);
+			setBulkSuccess(
+				`${response.data.insertedCount} product(s) uploaded from ${response.data.fileName}.`,
+			);
+		} catch (caught) {
+			setBulkError(
+				caught instanceof ApiError
+					? caught.message
+					: "Bulk CSV upload failed. Please check the columns and try again.",
+			);
+		} finally {
+			setBulkUploading(false);
+		}
+	};
+
 	const resetForm = () => {
 		setName("");
 		setTitle("");
@@ -140,6 +176,62 @@ export default function AddProductPage() {
 					</Link>
 				}
 			/>
+
+			<section
+				className="panel"
+				style={{ marginBottom: "20px", padding: "20px" }}
+				aria-label="Bulk CSV product upload"
+			>
+				<div
+					style={{
+						display: "flex",
+						justifyContent: "space-between",
+						alignItems: "center",
+						gap: "12px",
+						flexWrap: "wrap",
+					}}
+				>
+					<div>
+						<div className="eyebrow">BULK IMPORT</div>
+						<h2 style={{ margin: "4px 0" }}>Upload products via CSV / Excel</h2>
+						<p style={{ fontSize: "13px", color: "#475467", margin: 0 }}>
+							Required columns: <code>name, title, description, brand, location, price</code> (optional: <code>imageUrl</code>)
+						</p>
+					</div>
+					<div>
+						<input
+							ref={csvInputRef}
+							type="file"
+							accept=".csv,.xls,.xlsx"
+							hidden
+							onChange={(event) => void handleBulkCsvUpload(event)}
+						/>
+						<button
+							type="button"
+							className="button button-primary"
+							disabled={bulkUploading}
+							onClick={() => csvInputRef.current?.click()}
+						>
+							<FileSpreadsheet size={16} />
+							{bulkUploading ? "Uploading CSV…" : "Upload CSV / Excel"}
+						</button>
+					</div>
+				</div>
+				{bulkError && (
+					<p style={{ color: "#b42318", marginTop: "10px", fontSize: "14px" }} role="alert">
+						{bulkError}
+					</p>
+				)}
+				{bulkSuccess && (
+					<span
+						className="status-pill status-good"
+						role="status"
+						style={{ marginTop: "10px", display: "inline-block" }}
+					>
+						{bulkSuccess}
+					</span>
+				)}
+			</section>
 
 			<form className="add-product-form panel" onSubmit={handleSubmit}>
 				<div className="add-product-fields">
