@@ -346,6 +346,222 @@ const reorderWidgets = async (
 	return listWidgets(userId, id);
 };
 
+const inferLivePreset = (
+	widget: {
+		title: string;
+		type: DashboardWidgetType;
+		configuration: Prisma.JsonValue | null;
+	},
+): string => {
+	const config =
+		widget.configuration &&
+		typeof widget.configuration === "object" &&
+		!Array.isArray(widget.configuration)
+			? (widget.configuration as Record<string, unknown>)
+			: null;
+	if (typeof config?.preset === "string" && config.preset.trim()) {
+		return config.preset.trim().toUpperCase();
+	}
+	const lowerTitle = widget.title.toLowerCase();
+	if (widget.type === "KPI" || widget.type === "METRIC") {
+		return "SUMMARY_KPI";
+	}
+	if (lowerTitle.includes("status") || widget.type === "PIE_CHART") {
+		return "ORDERS_BY_STATUS";
+	}
+	if (
+		lowerTitle.includes("revenue") ||
+		lowerTitle.includes("daily") ||
+		lowerTitle.includes("month") ||
+		widget.type === "LINE_CHART" ||
+		widget.type === "AREA_CHART"
+	) {
+		return "DAILY_REVENUE";
+	}
+	if (lowerTitle.includes("brand")) {
+		return "TOP_BRANDS";
+	}
+	return "REVENUE_BY_PRODUCT";
+};
+
+const refreshLiveDatabasePreset = async (preset: string) => {
+	const [products, orders] = await Promise.all([
+		prisma.product.findMany({
+			select: { id: true, name: true, title: true, brand: true, price: true },
+		}),
+		prisma.productOrder.findMany({
+			select: {
+				id: true,
+				productId: true,
+				amount: true,
+				status: true,
+				createdAt: true,
+				product: { select: { name: true, brand: true } },
+			},
+			orderBy: { createdAt: "asc" },
+		}),
+	]);
+
+	const paidOrders = orders.filter((order) => order.status === "PAID");
+
+	if (preset === "SUMMARY_KPI") {
+		const totalRevenue = paidOrders.reduce(
+			(sum, order) => sum + Number(order.amount),
+			0,
+		);
+		const row = {
+			total_revenue: Number(totalRevenue.toFixed(2)),
+			paid_orders: paidOrders.length,
+			total_orders: orders.length,
+			total_products: products.length,
+		};
+		return {
+			rows: [row],
+			columns: Object.keys(row),
+			chartConfiguration: {
+				type: "KPI_CARDS" as const,
+				series: Object.keys(row),
+			},
+			summary: `Live PostgreSQL summary across ${products.length} products and ${orders.length} orders.`,
+		};
+	}
+
+	if (preset === "ORDERS_BY_STATUS") {
+		const byStatus = new Map<
+			string,
+			{ status: string; orders: number; amount: number }
+		>();
+		for (const order of orders) {
+			const entry = byStatus.get(order.status) ?? {
+				status: order.status,
+				orders: 0,
+				amount: 0,
+			};
+			entry.orders += 1;
+			entry.amount = Number((entry.amount + Number(order.amount)).toFixed(2));
+			byStatus.set(order.status, entry);
+		}
+		const rows = Array.from(byStatus.values());
+		return {
+			rows,
+			columns: ["status", "orders", "amount"],
+			chartConfiguration: {
+				type: "PIE_CHART" as const,
+				xAxis: "status",
+				series: ["orders", "amount"],
+			},
+			summary: `Order status distribution across ${orders.length} total orders.`,
+		};
+	}
+
+	if (preset === "DAILY_REVENUE") {
+		const byDay = new Map<
+			string,
+			{ date: string; orders: number; revenue: number }
+		>();
+		for (const order of paidOrders) {
+			const date = order.createdAt.toISOString().slice(0, 10);
+			const entry = byDay.get(date) ?? { date, orders: 0, revenue: 0 };
+			entry.orders += 1;
+			entry.revenue = Number((entry.revenue + Number(order.amount)).toFixed(2));
+			byDay.set(date, entry);
+		}
+		const rows = Array.from(byDay.values());
+		return {
+			rows,
+			columns: ["date", "orders", "revenue"],
+			chartConfiguration: {
+				type: "LINE_CHART" as const,
+				xAxis: "date",
+				series: ["revenue", "orders"],
+			},
+			summary: `Daily paid revenue trend (${paidOrders.length} paid orders).`,
+		};
+	}
+
+	if (preset === "TOP_BRANDS") {
+		const byBrand = new Map<
+			string,
+			{ brand: string; products: number; orders: number; revenue: number }
+		>();
+		for (const product of products) {
+			const key = product.brand || "Unknown";
+			const entry = byBrand.get(key) ?? {
+				brand: key,
+				products: 0,
+				orders: 0,
+				revenue: 0,
+			};
+			entry.products += 1;
+			byBrand.set(key, entry);
+		}
+		for (const order of paidOrders) {
+			const key = order.product?.brand || "Unknown";
+			const entry = byBrand.get(key) ?? {
+				brand: key,
+				products: 0,
+				orders: 0,
+				revenue: 0,
+			};
+			entry.orders += 1;
+			entry.revenue = Number((entry.revenue + Number(order.amount)).toFixed(2));
+			byBrand.set(key, entry);
+		}
+		const rows = Array.from(byBrand.values()).sort(
+			(a, b) => b.revenue - a.revenue || b.orders - a.orders,
+		);
+		return {
+			rows,
+			columns: ["brand", "products", "orders", "revenue"],
+			chartConfiguration: {
+				type: "BAR_CHART" as const,
+				xAxis: "brand",
+				series: ["revenue", "orders"],
+			},
+			summary: `Brand performance across ${rows.length} brands.`,
+		};
+	}
+
+	// Default: REVENUE_BY_PRODUCT
+	const byProduct = new Map<
+		string,
+		{ product: string; orders: number; revenue: number }
+	>();
+	for (const order of paidOrders) {
+		const name = order.product?.name || "Unknown product";
+		const entry = byProduct.get(name) ?? {
+			product: name,
+			orders: 0,
+			revenue: 0,
+		};
+		entry.orders += 1;
+		entry.revenue = Number((entry.revenue + Number(order.amount)).toFixed(2));
+		byProduct.set(name, entry);
+	}
+	if (!byProduct.size) {
+		for (const product of products) {
+			byProduct.set(product.name, {
+				product: product.name,
+				orders: 0,
+				revenue: 0,
+			});
+		}
+	}
+	const rows = Array.from(byProduct.values())
+		.sort((a, b) => b.revenue - a.revenue || b.orders - a.orders)
+		.slice(0, 10);
+	return {
+		rows,
+		columns: ["product", "orders", "revenue"],
+		chartConfiguration: {
+			type: "BAR_CHART" as const,
+			xAxis: "product",
+			series: ["revenue", "orders"],
+		},
+		summary: `Top products by paid revenue (${paidOrders.length} paid orders).`,
+	};
+};
+
 const refreshWidget = async (
 	userId: string,
 	id: string,
@@ -353,20 +569,34 @@ const refreshWidget = async (
 	context: AuditRequestContext = {},
 ) => {
 	const widget = await ensureOwnedWidget(userId, id, widgetId);
-	if (!widget.queryId) {
-		throw new AppError("This widget is not connected to a saved query.", 409);
+	const config =
+		widget.configuration &&
+		typeof widget.configuration === "object" &&
+		!Array.isArray(widget.configuration)
+			? (widget.configuration as Record<string, unknown>)
+			: null;
+
+	if (!widget.queryId && !config?.preset && (widget.type === "TEXT" || widget.type === "INSIGHT" || typeof config?.text === "string")) {
+		throw new AppError("This widget is a static note and has no data source to refresh.", 409);
 	}
-	const result = await queryService.refreshSavedQuery(userId, widget.queryId);
+
+	const result = widget.queryId
+		? await queryService.refreshSavedQuery(userId, widget.queryId)
+		: await refreshLiveDatabasePreset(inferLivePreset(widget));
+
 	await auditService.log({
 		userId,
 		action: "DASHBOARD_WIDGET_REFRESHED",
 		category: "DASHBOARD",
 		resourceType: "DashboardWidget",
 		resourceId: widgetId,
-		description: "Dashboard widget data refreshed from its saved query.",
+		description: widget.queryId
+			? "Dashboard widget data refreshed from its saved query."
+			: "Dashboard widget data refreshed from live PostgreSQL database.",
 		metadata: {
 			dashboardId: id,
 			queryId: widget.queryId,
+			preset: widget.queryId ? null : inferLivePreset(widget),
 			resultCount: result.rows.length,
 		},
 		...context,

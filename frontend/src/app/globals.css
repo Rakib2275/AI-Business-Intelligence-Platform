@@ -612,7 +612,7 @@ summary:focus-visible {
 }
 .eyebrow {
 	color: #8b93a1;
-	font-size: 9px;
+	font-size: 12px;
 	font-weight: 700;
 	letter-spacing: 1.15px;
 }
@@ -620,7 +620,7 @@ summary:focus-visible {
 	margin: 8px 0 7px;
 	color: var(--ink-strong);
 	font-family: Manrope, sans-serif;
-	font-size: clamp(24px, 3vw, 32px);
+	font-size: clamp(28px, 3.4vw, 38px);
 	font-weight: 700;
 	letter-spacing: -1.1px;
 	line-height: 1.19;
@@ -629,7 +629,7 @@ summary:focus-visible {
 	max-width: 680px;
 	margin: 0;
 	color: #828a98;
-	font-size: 12px;
+	font-size: 15px;
 	line-height: 1.7;
 }
 .heading-action {
@@ -1123,7 +1123,7 @@ summary:focus-visible {
 }
 .stat-label {
 	color: #939aa6;
-	font-size: 8px;
+	font-size: 12px;
 	font-weight: 700;
 	letter-spacing: 0.85px;
 }
@@ -1131,7 +1131,7 @@ summary:focus-visible {
 	margin-top: 3px;
 	color: #242b39;
 	font-family: Manrope, sans-serif;
-	font-size: 24px;
+	font-size: 28px;
 	font-weight: 700;
 	letter-spacing: -0.9px;
 }
@@ -3050,14 +3050,14 @@ summary:focus-visible {
 .kpi-card span {
 	overflow: hidden;
 	color: #87919d;
-	font-size: 8px;
+	font-size: 12px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .kpi-card strong {
 	overflow: hidden;
 	color: #35483c;
-	font-size: 18px;
+	font-size: 22px;
 	font-weight: 650;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -3246,27 +3246,27 @@ summary:focus-visible {
 .dashboard-card-title > a {
 	overflow: hidden;
 	color: #3c4656;
-	font-size: 11px;
+	font-size: 17px;
 	font-weight: 700;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .default-badge {
-	padding: 3px 5px;
+	padding: 3px 6px;
 	border-radius: 4px;
 	color: #548264;
 	background: #edf6ef;
-	font-size: 6px;
+	font-size: 11px;
 	font-weight: 700;
 	letter-spacing: 0.45px;
 }
 .dashboard-card-content > p {
 	display: -webkit-box;
-	min-height: 26px;
+	min-height: 36px;
 	overflow: hidden;
-	margin: 7px 0 10px;
+	margin: 8px 0 12px;
 	color: #969eaa;
-	font-size: 8px;
+	font-size: 15px;
 	line-height: 1.55;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
@@ -3279,7 +3279,7 @@ summary:focus-visible {
 	padding-top: 8px;
 	border-top: 1px solid #f0f1f3;
 	color: #a0a7b1;
-	font-size: 7px;
+	font-size: 13px;
 }
 .dashboard-card-footer > div {
 	display: flex;
@@ -3373,7 +3373,7 @@ summary:focus-visible {
 .audit-note p {
 	margin: 2px 0;
 	color: #79867d;
-	font-size: 9px;
+	font-size: 15px;
 	line-height: 1.6;
 }
 .dashboard-hint strong {
@@ -3385,7 +3385,7 @@ summary:focus-visible {
 	gap: 6px;
 	margin: -5px 0 18px;
 	color: #778292;
-	font-size: 9px;
+	font-size: 15px;
 	font-weight: 600;
 }
 .back-link:hover {
@@ -3397,7 +3397,7 @@ summary:focus-visible {
 	gap: 15px;
 	margin: -12px 0 20px;
 	color: #87919d;
-	font-size: 9px;
+	font-size: 15px;
 }
 .dashboard-detail-meta > span {
 	display: inline-flex;
@@ -3409,7 +3409,7 @@ summary:focus-visible {
 }
 .dashboard-detail-meta .text-button {
 	margin-left: auto;
-	font-size: 9px;
+	font-size: 15px;
 }
 .rename-form {
 	display: flex;
@@ -3421,13 +3421,13 @@ summary:focus-visible {
 .rename-form input {
 	min-width: 0;
 	flex: 1;
-	height: 33px;
-	padding: 0 9px;
+	height: 36px;
+	padding: 0 11px;
 	border: 1px solid #e1e5e9;
 	border-radius: 7px;
 	outline: 0;
 	color: #3e4859;
-	font-size: 10px;
+	font-size: 14px;
 }
 .widget-grid {
 	display: grid;
@@ -3473,7 +3473,7 @@ summary:focus-visible {
 .widget-heading-copy strong {
 	overflow: hidden;
 	color: #424c5d;
-	font-size: 10px;
+	font-size: 17px;
 	font-weight: 700;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -3481,7 +3481,7 @@ summary:focus-visible {
 .widget-heading-copy small {
 	overflow: hidden;
 	color: #9ba3ae;
-	font-size: 8px;
+	font-size: 14px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -3513,22 +3513,22 @@ summary:focus-visible {
 	width: 16px;
 }
 .widget-content .empty-state h3 {
-	font-size: 10px;
+	font-size: 17px;
 }
 .widget-content .empty-state p {
 	margin-bottom: 3px;
-	font-size: 8px;
+	font-size: 15px;
 }
 .widget-summary {
 	margin: 0 0 10px;
 	color: #566271;
-	font-size: 9px;
+	font-size: 15px;
 	line-height: 1.6;
 }
 .widget-text {
 	margin: 0;
 	color: #657080;
-	font-size: 10px;
+	font-size: 16px;
 	line-height: 1.7;
 }
 .widget-unrefreshed {
@@ -3542,7 +3542,7 @@ summary:focus-visible {
 .widget-unrefreshed p {
 	margin: 0;
 	color: #9aa2ad;
-	font-size: 8px;
+	font-size: 15px;
 	text-align: center;
 }
 .widget-mini-chart {
@@ -3573,18 +3573,18 @@ summary:focus-visible {
 }
 .widget-footer {
 	display: flex;
-	min-height: 38px;
+	min-height: 40px;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	padding: 5px 11px;
+	padding: 6px 12px;
 	border-top: 1px solid #edf0f2;
 	color: #989faa;
-	font-size: 8px;
+	font-size: 14px;
 }
 .widget-footer .status-pill {
-	padding: 3px 5px;
-	font-size: 7px;
+	padding: 3px 6px;
+	font-size: 12px;
 }
 .widget-refresh {
 	display: inline-flex;
@@ -3595,7 +3595,7 @@ summary:focus-visible {
 	color: #66816f;
 	background: transparent;
 	cursor: pointer;
-	font-size: 8px;
+	font-size: 14px;
 	font-weight: 600;
 }
 .widget-refresh:hover:not(:disabled) {
@@ -3626,12 +3626,12 @@ summary:focus-visible {
 }
 .widget-add-card strong {
 	color: #667181;
-	font-size: 10px;
+	font-size: 17px;
 	font-weight: 600;
 }
 .widget-add-card small {
 	color: #a2a9b2;
-	font-size: 8px;
+	font-size: 15px;
 }
 .select-wrap {
 	position: relative;
@@ -3676,11 +3676,11 @@ summary:focus-visible {
 .audit-total strong {
 	color: #3e5045;
 	font-family: Manrope, sans-serif;
-	font-size: 13px;
+	font-size: 18px;
 }
 .audit-total span {
 	color: #939ca4;
-	font-size: 8px;
+	font-size: 13px;
 }
 .audit-summary-grid {
 	display: grid;
@@ -3724,13 +3724,13 @@ summary:focus-visible {
 }
 .audit-summary-card strong {
 	color: #586273;
-	font-size: 8px;
+	font-size: 14px;
 	font-weight: 700;
-	letter-spacing: 0.6px;
+	letter-spacing: 0.4px;
 }
 .audit-summary-card small {
 	color: #a0a7b0;
-	font-size: 8px;
+	font-size: 12px;
 }
 .audit-panel {
 	overflow: hidden;
@@ -3763,20 +3763,20 @@ summary:focus-visible {
 	border: 0;
 	outline: 0;
 	color: #4c5667;
-	font-size: 9px;
+	font-size: 14px;
 }
 .audit-search input::placeholder {
 	color: #a5acb6;
 }
 .audit-search > button {
-	height: 24px;
-	padding: 0 9px;
+	height: 26px;
+	padding: 0 11px;
 	border: 0;
 	border-radius: 5px;
 	color: #526b5a;
 	background: #eff6f0;
 	cursor: pointer;
-	font-size: 8px;
+	font-size: 13px;
 	font-weight: 600;
 }
 .audit-filters {
@@ -3788,15 +3788,15 @@ summary:focus-visible {
 .audit-filters > select,
 .audit-filters > input {
 	width: auto;
-	max-width: 135px;
-	height: 32px;
-	padding: 0 7px;
+	max-width: 155px;
+	height: 34px;
+	padding: 0 9px;
 	border: 1px solid #e7e9ed;
 	border-radius: 6px;
 	outline: 0;
 	color: #707988;
 	background: #fff;
-	font-size: 8px;
+	font-size: 13px;
 }
 .audit-filters > input[type="date"] {
 	max-width: 123px;
@@ -3814,23 +3814,23 @@ summary:focus-visible {
 	border-collapse: collapse;
 }
 .audit-table th {
-	height: 34px;
+	height: 38px;
 	padding: 0 12px;
 	border-bottom: 1px solid #edf0f2;
 	color: #9aa1ac;
 	background: #fafbfc;
-	font-size: 7px;
+	font-size: 12px;
 	font-weight: 700;
 	letter-spacing: 0.65px;
 	text-align: left;
 	white-space: nowrap;
 }
 .audit-table td {
-	height: 58px;
-	padding: 7px 12px;
+	height: 60px;
+	padding: 8px 12px;
 	border-bottom: 1px solid #f0f1f3;
 	color: #596273;
-	font-size: 9px;
+	font-size: 14px;
 	vertical-align: middle;
 }
 .audit-table tbody tr {
@@ -3871,7 +3871,7 @@ summary:focus-visible {
 .audit-resource strong {
 	overflow: hidden;
 	color: #4c5667;
-	font-size: 8px;
+	font-size: 14px;
 	font-weight: 600;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -3881,23 +3881,23 @@ summary:focus-visible {
 .audit-resource small {
 	overflow: hidden;
 	color: #a0a7b1;
-	font-size: 7px;
+	font-size: 12px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .audit-actor {
-	max-width: 150px;
+	max-width: 170px;
 }
 .audit-resource {
-	max-width: 123px;
+	max-width: 145px;
 }
 .audit-time {
 	display: inline-flex;
-	min-width: 100px;
+	min-width: 115px;
 	align-items: center;
 	gap: 5px;
 	color: #8b94a0;
-	font-size: 8px;
+	font-size: 13px;
 	white-space: nowrap;
 }
 .audit-time svg {
@@ -3905,14 +3905,14 @@ summary:focus-visible {
 }
 .pagination-bar {
 	display: flex;
-	min-height: 46px;
+	min-height: 48px;
 	align-items: center;
 	justify-content: space-between;
 	gap: 9px;
 	padding: 0 12px;
 	border-top: 1px solid #edf0f2;
 	color: #9199a4;
-	font-size: 8px;
+	font-size: 13px;
 }
 .pagination-bar strong {
 	color: #5b6472;
@@ -3925,16 +3925,16 @@ summary:focus-visible {
 }
 .pagination-button {
 	display: inline-flex;
-	height: 27px;
+	height: 30px;
 	align-items: center;
 	gap: 4px;
-	padding: 0 7px;
+	padding: 0 9px;
 	border: 1px solid #e8eaee;
 	border-radius: 5px;
 	color: #6d7683;
 	background: #fff;
 	cursor: pointer;
-	font-size: 8px;
+	font-size: 13px;
 }
 .pagination-button:disabled {
 	color: #b7bdc5;
@@ -3942,29 +3942,29 @@ summary:focus-visible {
 }
 .pagination-page {
 	color: #7d8693;
-	font-size: 8px;
+	font-size: 13px;
 }
 .audit-note {
 	margin-top: 13px;
 }
 .audit-note p {
 	color: #7e8981;
-	font-size: 8px;
+	font-size: 14px;
 }
 .audit-detail-grid {
 	display: grid;
-	grid-template-columns: 95px minmax(0, 1fr);
+	grid-template-columns: 110px minmax(0, 1fr);
 	gap: 11px 9px;
 	padding: 13px 0 16px;
 }
 .audit-detail-grid > span {
 	color: #939ba6;
-	font-size: 9px;
+	font-size: 14px;
 }
 .audit-detail-grid > strong {
 	overflow-wrap: anywhere;
 	color: #4e5869;
-	font-size: 9px;
+	font-size: 14px;
 	font-weight: 600;
 }
 .audit-detail-grid .status-pill {
@@ -3978,7 +3978,7 @@ summary:focus-visible {
 	padding: 9px 0 7px;
 	border-top: 1px solid #edf0f2;
 	color: #89929e;
-	font-size: 7px;
+	font-size: 12px;
 	font-weight: 700;
 	letter-spacing: 0.8px;
 }
@@ -3992,7 +3992,7 @@ summary:focus-visible {
 	color: #5a6974;
 	background: #f8faf9;
 	font-family: "SFMono-Regular", Consolas, monospace;
-	font-size: 8px;
+	font-size: 13px;
 	line-height: 1.6;
 }
 

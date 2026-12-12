@@ -9,18 +9,9 @@ import { seedAdmin, seedSuperAdmin } from "./app/utils/seed.js";
 const PORT = config.port;
 
 const connectRedis = async () => {
-	try {
-		await redisClient.connect();
-		if (!redisClient.isReady) {
-			throw new Error("Redis connection did not become ready.");
-		}
-		console.log("Redis Connect Successfully");
-	} catch (error) {
-		console.error(
-			"Redis is required for OTP authentication. Backend startup aborted.",
-			error instanceof Error ? error.message : error,
-		);
-		throw error;
+	await redisClient.connect();
+	if (redisClient.isReady) {
+		console.log("Redis store ready");
 	}
 };
 
