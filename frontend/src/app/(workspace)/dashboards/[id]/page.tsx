@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { ApiError, apiRequest, jsonRequest } from "@/lib/api";
 import type {
+	ChartConfiguration,
 	Dashboard,
 	DashboardWidget,
 	QueryRecord,
@@ -56,6 +57,89 @@ const widgetTypes = [
 	"INSIGHT",
 ];
 
+const livePresets = [
+	{ value: "", label: "Auto / Saved query only" },
+	{ value: "SUMMARY_KPI", label: "Business Summary KPIs (Live DB)" },
+	{ value: "REVENUE_BY_PRODUCT", label: "Revenue by Product (Live DB)" },
+	{ value: "DAILY_REVENUE", label: "Daily Revenue Trend (Live DB)" },
+	{ value: "ORDERS_BY_STATUS", label: "Orders by Status (Live DB)" },
+	{ value: "TOP_BRANDS", label: "Top Brands (Live DB)" },
+];
+
+const canRefreshWidget = (widget: DashboardWidget) => {
+	if (widget.queryId) return true;
+	if (typeof widget.configuration?.preset === "string" && widget.configuration.preset) {
+		return true;
+	}
+	return (
+		widget.type !== "TEXT" &&
+		widget.type !== "INSIGHT" &&
+		typeof widget.configuration?.text !== "string"
+	);
+};
+
+const isNumericValue = (value: unknown) => {
+	if (typeof value === "number") return Number.isFinite(value);
+	if (typeof value !== "string" || !value.trim()) return false;
+	return Number.isFinite(Number(value.replaceAll(",", "")));
+};
+
+const mapWidgetTypeToChartType = (
+	widgetType: string,
+	fallback: ChartConfiguration["type"],
+): ChartConfiguration["type"] => {
+	switch (widgetType) {
+		case "KPI":
+		case "METRIC":
+			return "KPI_CARDS";
+		case "BAR_CHART":
+			return "BAR_CHART";
+		case "LINE_CHART":
+		case "AREA_CHART":
+		case "SCATTER":
+			return "LINE_CHART";
+		case "PIE_CHART":
+			return "PIE_CHART";
+		case "TABLE":
+			return "TABLE";
+		default:
+			return fallback;
+	}
+};
+
+const resolveWidgetChartConfig = (
+	widgetType: string,
+	refreshed: RefreshedWidgetData,
+): ChartConfiguration => {
+	const base = refreshed.chartConfiguration ?? { type: "TABLE", series: [] };
+	const mappedType = mapWidgetTypeToChartType(widgetType, base.type);
+	const firstRow = refreshed.rows[0] ?? {};
+	const columns = refreshed.columns.length
+		? refreshed.columns
+		: Object.keys(firstRow);
+	const numericColumns = columns.filter((column) =>
+		isNumericValue(firstRow[column]),
+	);
+	const inferredXAxis =
+		base.xAxis ||
+		columns.find((column) => !numericColumns.includes(column)) ||
+		columns[0];
+	const inferredSeries = base.series.length ? base.series : numericColumns;
+	return {
+		type: mappedType,
+		xAxis: inferredXAxis,
+		series: inferredSeries,
+	};
+};
+
+const parseJsonConfig = (rawText: string): Record<string, unknown> => {
+	const parsed: unknown = JSON.parse(rawText);
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+		throw new Error("Configuration must be a JSON object.");
+	}
+	return parsed as Record<string, unknown>;
+};
+
 export default function DashboardDetailPage() {
 	const params = useParams<{ id: string }>();
 	const id = params?.id ?? "";
@@ -72,16 +156,62 @@ export default function DashboardDetailPage() {
 	);
 	const [editTitle, setEditTitle] = useState("");
 	const [editType, setEditType] = useState("TABLE");
+	const [editQueryId, setEditQueryId] = useState("");
+	const [editPreset, setEditPreset] = useState("");
+	const [editNote, setEditNote] = useState("");
 	const [editConfigText, setEditConfigText] = useState("{}");
 	const [widgetTitle, setWidgetTitle] = useState("");
 	const [widgetType, setWidgetType] = useState("TABLE");
 	const [queryId, setQueryId] = useState("");
+	const [widgetPreset, setWidgetPreset] = useState("REVENUE_BY_PRODUCT");
+	const [widgetNote, setWidgetNote] = useState("");
 	const [configText, setConfigText] = useState("{}");
 	const [saving, setSaving] = useState(false);
 	const [busyWidget, setBusyWidget] = useState("");
+	const [refreshingAll, setRefreshingAll] = useState(false);
+	const [widgetErrors, setWidgetErrors] = useState<Record<string, string>>({});
 	const [refreshes, setRefreshes] = useState<
 		Record<string, RefreshedWidgetData>
 	>({});
+
+	const refreshWidgetsBatch = useCallback(
+		async (widgetsToRefresh: DashboardWidget[]) => {
+			const targets = widgetsToRefresh.filter((item) => canRefreshWidget(item));
+			if (!targets.length) return;
+			setRefreshingAll(true);
+			await Promise.all(
+				targets.map(async (widget) => {
+					try {
+						const response = await apiRequest<
+							RefreshedWidgetData & { widget: DashboardWidget }
+						>(`/dashboards/${id}/widgets/${widget.id}/refresh`, {
+							method: "POST",
+						});
+						setRefreshes((current) => ({
+							...current,
+							[widget.id]: response.data,
+						}));
+						setWidgetErrors((current) => {
+							if (!current[widget.id]) return current;
+							const next = { ...current };
+							delete next[widget.id];
+							return next;
+						});
+					} catch (caught) {
+						setWidgetErrors((current) => ({
+							...current,
+							[widget.id]:
+								caught instanceof ApiError
+									? caught.message
+									: "Widget data could not be refreshed.",
+						}));
+					}
+				}),
+			);
+			setRefreshingAll(false);
+		},
+		[id],
+	);
 
 	const load = useCallback(async () => {
 		if (!id) {
@@ -98,6 +228,9 @@ export default function DashboardDetailPage() {
 			setDashboard(dashboardData);
 			setNameDraft(dashboardData.name);
 			setQueries(queryData.filter((query) => query.status === "SUCCESS"));
+			if (dashboardData.widgets?.length) {
+				void refreshWidgetsBatch(dashboardData.widgets);
+			}
 		} catch (caught) {
 			setError(
 				caught instanceof ApiError
@@ -107,7 +240,7 @@ export default function DashboardDetailPage() {
 		} finally {
 			setLoading(false);
 		}
-	}, [id, queryClient]);
+	}, [id, queryClient, refreshWidgetsBatch]);
 
 	useEffect(() => {
 		void load();
@@ -149,14 +282,13 @@ export default function DashboardDetailPage() {
 		if (!dashboard) return;
 		let configuration: Record<string, unknown>;
 		try {
-			const parsed: unknown = JSON.parse(configText);
-			if (
-				typeof parsed !== "object" ||
-				parsed === null ||
-				Array.isArray(parsed)
-			)
-				throw new Error("Configuration must be a JSON object.");
-			configuration = parsed as Record<string, unknown>;
+			configuration = parseJsonConfig(configText);
+			if (widgetNote.trim()) {
+				configuration = { ...configuration, text: widgetNote.trim() };
+			}
+			if (widgetPreset) {
+				configuration = { ...configuration, preset: widgetPreset };
+			}
 		} catch (caught) {
 			setError(
 				caught instanceof Error
@@ -184,6 +316,8 @@ export default function DashboardDetailPage() {
 			setShowWidget(false);
 			setWidgetTitle("");
 			setQueryId("");
+			setWidgetPreset("REVENUE_BY_PRODUCT");
+			setWidgetNote("");
 			setConfigText("{}");
 			await load();
 		} catch (caught) {
@@ -205,12 +339,18 @@ export default function DashboardDetailPage() {
 				RefreshedWidgetData & { widget: DashboardWidget }
 			>(`/dashboards/${id}/widgets/${widget.id}/refresh`, { method: "POST" });
 			setRefreshes((current) => ({ ...current, [widget.id]: response.data }));
+			setWidgetErrors((current) => {
+				if (!current[widget.id]) return current;
+				const next = { ...current };
+				delete next[widget.id];
+				return next;
+			});
 		} catch (caught) {
-			setError(
+			const message =
 				caught instanceof ApiError
 					? caught.message
-					: "Widget data could not be refreshed.",
-			);
+					: "Widget data could not be refreshed.";
+			setWidgetErrors((current) => ({ ...current, [widget.id]: message }));
 		} finally {
 			setBusyWidget("");
 		}
@@ -249,6 +389,17 @@ export default function DashboardDetailPage() {
 		setEditingWidget(widget);
 		setEditTitle(widget.title);
 		setEditType(widget.type);
+		setEditQueryId(widget.queryId ?? "");
+		setEditPreset(
+			typeof widget.configuration?.preset === "string"
+				? widget.configuration.preset
+				: "",
+		);
+		setEditNote(
+			typeof widget.configuration?.text === "string"
+				? widget.configuration.text
+				: "",
+		);
 		setEditConfigText(JSON.stringify(widget.configuration ?? {}, null, 2));
 	};
 
@@ -257,14 +408,21 @@ export default function DashboardDetailPage() {
 		if (!editingWidget) return;
 		let configuration: Record<string, unknown>;
 		try {
-			const parsed: unknown = JSON.parse(editConfigText);
-			if (
-				typeof parsed !== "object" ||
-				parsed === null ||
-				Array.isArray(parsed)
-			)
-				throw new Error("Configuration must be a JSON object.");
-			configuration = parsed as Record<string, unknown>;
+			configuration = parseJsonConfig(editConfigText);
+			if (editNote.trim()) {
+				configuration = { ...configuration, text: editNote.trim() };
+			} else if (editType === "TEXT" || editType === "INSIGHT") {
+				const rest = { ...configuration };
+				delete rest.text;
+				configuration = rest;
+			}
+			if (editPreset) {
+				configuration = { ...configuration, preset: editPreset };
+			} else if ("preset" in configuration) {
+				const rest = { ...configuration };
+				delete rest.preset;
+				configuration = rest;
+			}
 		} catch (caught) {
 			setError(
 				caught instanceof Error
@@ -282,6 +440,7 @@ export default function DashboardDetailPage() {
 				{
 					title: editTitle.trim(),
 					type: editType,
+					queryId: editQueryId ? editQueryId : null,
 					configuration,
 				},
 			);
@@ -291,19 +450,23 @@ export default function DashboardDetailPage() {
 			await queryClient.invalidateQueries({
 				queryKey: workspaceQueryKeys.dashboards,
 			});
+			const updatedWidget = response.data;
 			setDashboard((current) =>
 				current
 					? {
 							...current,
 							widgets: current.widgets?.map((item) =>
 								item.id === editingWidget.id
-									? { ...item, ...response.data }
+									? { ...item, ...updatedWidget }
 									: item,
 							),
 						}
 					: current,
 			);
 			setEditingWidget(null);
+			if (canRefreshWidget(updatedWidget)) {
+				void refreshWidget(updatedWidget);
+			}
 		} catch (caught) {
 			setError(
 				caught instanceof ApiError
@@ -387,13 +550,26 @@ export default function DashboardDetailPage() {
 					"A living view of the questions and metrics you care about."
 				}
 				action={
-					<button
-						className="button button-primary"
-						type="button"
-						onClick={() => setShowWidget(true)}
-					>
-						<Plus size={16} /> Add widget
-					</button>
+					<div className="action-row">
+						{sortedWidgets.some((item) => canRefreshWidget(item)) && (
+							<button
+								className="button button-quiet"
+								type="button"
+								disabled={refreshingAll}
+								onClick={() => void refreshWidgetsBatch(sortedWidgets)}
+							>
+								<RefreshCw size={15} />{" "}
+								{refreshingAll ? "Refreshing…" : "Refresh all"}
+							</button>
+						)}
+						<button
+							className="button button-primary"
+							type="button"
+							onClick={() => setShowWidget(true)}
+						>
+							<Plus size={16} /> Add widget
+						</button>
+					</div>
 				}
 			/>
 			{error && <ErrorNotice message={error} />}
@@ -444,7 +620,10 @@ export default function DashboardDetailPage() {
 				<section className="widget-grid">
 					{sortedWidgets.map((widget, index) => {
 						const refreshed = refreshes[widget.id];
-						const chart = refreshed?.chartConfiguration;
+						const widgetError = widgetErrors[widget.id];
+						const chart = refreshed
+							? resolveWidgetChartConfig(widget.type, refreshed)
+							: undefined;
 						return (
 							<article
 								className={`widget-card ${widget.type === "TEXT" || widget.type === "INSIGHT" ? "widget-card-wide" : ""}`}
@@ -503,6 +682,7 @@ export default function DashboardDetailPage() {
 									</div>
 								</header>
 								<div className="widget-content">
+									{widgetError && <ErrorNotice message={widgetError} />}
 									{refreshed ? (
 										<>
 											{refreshed.summary && (
@@ -521,7 +701,7 @@ export default function DashboardDetailPage() {
 												/>
 											)}
 										</>
-									) : widget.query ? (
+									) : canRefreshWidget(widget) ? (
 										<div className="widget-unrefreshed">
 											<div className="widget-mini-chart">
 												<i />
@@ -534,7 +714,9 @@ export default function DashboardDetailPage() {
 												<i />
 											</div>
 											<p>
-												Saved query is ready to refresh against the latest data.
+												{refreshingAll || busyWidget === widget.id
+													? "Refreshing latest data…"
+													: "Ready to refresh against your latest database."}
 											</p>
 										</div>
 									) : widget.configuration?.text ? (
@@ -555,15 +737,19 @@ export default function DashboardDetailPage() {
 												<StatusPill status={widget.query.status} /> · Saved
 												query
 											</>
+										) : canRefreshWidget(widget) ? (
+											<>
+												<StatusPill status="SUCCESS" /> · Live PostgreSQL
+											</>
 										) : (
-											"No saved query attached"
+											"Static note"
 										)}
 									</span>
 									<button
 										type="button"
 										className="widget-refresh"
 										onClick={() => void refreshWidget(widget)}
-										disabled={!widget.queryId || busyWidget === widget.id}
+										disabled={!canRefreshWidget(widget) || busyWidget === widget.id}
 									>
 										{busyWidget === widget.id ? (
 											<span className="button-spinner" />
@@ -637,6 +823,24 @@ export default function DashboardDetailPage() {
 							</select>
 							<ChevronDown size={15} />
 						</div>
+						<label htmlFor="widget-preset">
+							Live database source{" "}
+							<span className="optional-label">POSTGRESQL</span>
+						</label>
+						<div className="select-wrap">
+							<select
+								id="widget-preset"
+								value={widgetPreset}
+								onChange={(event) => setWidgetPreset(event.target.value)}
+							>
+								{livePresets.map((preset) => (
+									<option key={preset.value} value={preset.value}>
+										{preset.label}
+									</option>
+								))}
+							</select>
+							<ChevronDown size={15} />
+						</div>
 						<label htmlFor="widget-query">
 							Successful query <span className="optional-label">OPTIONAL</span>
 						</label>
@@ -656,6 +860,18 @@ export default function DashboardDetailPage() {
 							</select>
 							<ChevronDown size={15} />
 						</div>
+						{(widgetType === "TEXT" || widgetType === "INSIGHT") && (
+							<>
+								<label htmlFor="widget-note">Note / Insight text</label>
+								<textarea
+									id="widget-note"
+									value={widgetNote}
+									onChange={(event) => setWidgetNote(event.target.value)}
+									placeholder="Write key observations, targets, or commentary for this dashboard…"
+									rows={3}
+								/>
+							</>
+						)}
 						<label htmlFor="widget-config">
 							Visualization settings{" "}
 							<span className="optional-label">JSON</span>
@@ -721,6 +937,55 @@ export default function DashboardDetailPage() {
 							</select>
 							<ChevronDown size={15} />
 						</div>
+						<label htmlFor="edit-widget-preset">
+							Live database source{" "}
+							<span className="optional-label">POSTGRESQL</span>
+						</label>
+						<div className="select-wrap">
+							<select
+								id="edit-widget-preset"
+								value={editPreset}
+								onChange={(event) => setEditPreset(event.target.value)}
+							>
+								{livePresets.map((preset) => (
+									<option key={preset.value} value={preset.value}>
+										{preset.label}
+									</option>
+								))}
+							</select>
+							<ChevronDown size={15} />
+						</div>
+						<label htmlFor="edit-widget-query">
+							Successful query <span className="optional-label">OPTIONAL</span>
+						</label>
+						<div className="select-wrap">
+							<select
+								id="edit-widget-query"
+								value={editQueryId}
+								onChange={(event) => setEditQueryId(event.target.value)}
+							>
+								<option value="">No query attached</option>
+								{queries.map((query) => (
+									<option key={query.id} value={query.id}>
+										{query.question.slice(0, 90)}
+										{query.question.length > 90 ? "…" : ""}
+									</option>
+								))}
+							</select>
+							<ChevronDown size={15} />
+						</div>
+						{(editType === "TEXT" || editType === "INSIGHT") && (
+							<>
+								<label htmlFor="edit-widget-note">Note / Insight text</label>
+								<textarea
+									id="edit-widget-note"
+									value={editNote}
+									onChange={(event) => setEditNote(event.target.value)}
+									placeholder="Write key observations, targets, or commentary…"
+									rows={3}
+								/>
+							</>
+						)}
 						<label htmlFor="edit-widget-config">
 							Visualization settings{" "}
 							<span className="optional-label">JSON</span>
